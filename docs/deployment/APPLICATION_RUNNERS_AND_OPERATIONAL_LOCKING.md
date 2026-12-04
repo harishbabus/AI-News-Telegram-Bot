@@ -80,3 +80,11 @@ Local Python 3.14 validation passed: Ruff, Black, strict MyPy, `pip check`, all 
 The runner infrastructure tests now use dedicated subprocess sessions and tracked teardown so failures and timeouts terminate only test-owned process groups, escalate when needed, reap leaders, and close captured pipes. The signal-forwarding and child-descriptor tests clean up descendants even if assertions fail. The test count remains 36. Local Windows execution reports all 36 skipped because Linux Bash and `flock` are unavailable; Ubuntu execution is still required.
 
 No production runner behavior changed. This update does not resolve production adoption checks for log ownership/modes, shared-state path ownership, VM `flock`, cron compatibility, or versioned-release lock stability.
+
+## Linux CI verification status
+
+The validation run failed. Python 3.12.16 and Python 3.14.10 each executed all 36 runner tests with zero skips; 34 passed and two failed due to test fixture setup assumptions (an already-existing temporary parent directory and an absent synthetic `AI_PROVIDER` key). Each full suite reported 491 passed, two failed, zero skipped, and 96% overall coverage. Strict MyPy reported four unused type-ignore comments in that test module. The test failures do not by themselves establish runner behavior defects. Linux runner verification is not accepted until failures are diagnosed, approved corrections are made, and a qualifying run passes.
+
+## Phase 1.16.6C-V.5 test corrections
+
+No production runner changed. The Linux test suite now tolerates the already-created `tmp_path` parent and removes `AI_PROVIDER` with a default so absence is established without a `KeyError`. The four stale ignores on process-group APIs were removed; a narrowly scoped test helper uses dynamic attribute lookup for Linux-only `killpg` and signal constants and raises a clear infrastructure error if unavailable. Strict MyPy passes locally. The Linux runtime cases remain skipped on Windows; their corrected behavior still needs Ubuntu CI verification.

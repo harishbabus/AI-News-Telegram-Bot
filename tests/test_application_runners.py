@@ -114,20 +114,29 @@ def _run_runner(
     return subprocess.CompletedProcess(command, process.returncode, stdout, stderr)
 
 
+def _send_process_group_signal(process_id: int, signal_name: str) -> None:
+    """Call Linux-only process-group APIs without suppressing Windows typing."""
+    kill_process_group = getattr(os, "killpg", None)
+    signal_value = getattr(signal, signal_name, None)
+    if not callable(kill_process_group) or signal_value is None:
+        raise RuntimeError("Process-group signaling is unavailable on this platform.")
+    kill_process_group(process_id, signal_value)
+
+
 def _terminate_process_tree(
     process: subprocess.Popen[str], *, include_descendants: bool = False
 ) -> None:
     """Stop only this test's dedicated process group and reap its leader."""
     if process.poll() is None or include_descendants:
         try:
-            os.killpg(process.pid, signal.SIGTERM)  # type: ignore[attr-defined]
+            _send_process_group_signal(process.pid, "SIGTERM")
         except ProcessLookupError:
             pass
         try:
             process.wait(timeout=1)
         except subprocess.TimeoutExpired:
             try:
-                os.killpg(process.pid, signal.SIGKILL)  # type: ignore[attr-defined]
+                _send_process_group_signal(process.pid, "SIGKILL")
             except ProcessLookupError:
                 pass
             try:
@@ -138,7 +147,7 @@ def _terminate_process_tree(
         if include_descendants:
             # The group is unique to this Popen because it starts a new session.
             try:
-                os.killpg(process.pid, signal.SIGKILL)  # type: ignore[attr-defined]
+                _send_process_group_signal(process.pid, "SIGKILL")
             except ProcessLookupError:
                 pass
     if process.poll() is None:
@@ -149,7 +158,7 @@ def _terminate_process_tree(
             process.communicate(timeout=2)
         except subprocess.TimeoutExpired:
             try:
-                os.killpg(process.pid, signal.SIGKILL)  # type: ignore[attr-defined]
+                _send_process_group_signal(process.pid, "SIGKILL")
             except ProcessLookupError:
                 pass
             process.communicate(timeout=2)
@@ -519,7 +528,7 @@ def test_unexpected_lock_failure_is_preflight_error_not_contention(
 ) -> None:
     environment = runner_environment("ai_news")
     state_path = Path(environment["APP_STATE_DIR"])
-    state_path.parent.mkdir(parents=True)
+    state_path.parent.mkdir(parents=True, exist_ok=True)
     state_path.write_text("not a directory", encoding="utf-8")
 
     completed = _run_runner("ai_news", environment)
@@ -573,7 +582,7 @@ def test_finance_runner_does_not_require_configuration_values(
         "GEMINI_API_KEY",
         "OPENAI_API_KEY",
     ):
-        environment.pop(key)
+        environment.pop(key, None)
 
     completed = _run_runner("personal_finance", environment)
 
