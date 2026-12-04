@@ -35,3 +35,25 @@ Approved entries capture project direction. Proposed entries require verificatio
 | ADR-029 | Explicit Finance settings | Approved | Phase 1.10 needs configuration that runs independently of AI News. | Load from an injected mapping or the process environment. Use frozen settings, hide Telegram credentials and destination from repr, validate feature state and timeout, and construct the existing freshness policy from explicit integer seconds when enabled. | Avoid import-time configuration side effects and support isolated testing. | Reuse the AI News singleton or load dotenv inside the module. | Dotenv initialization belongs to the future entry point. Python callers can still use microsecond-level policy precision. No production freshness defaults are approved. |
 | ADR-030 | Shared Telegram transport | Approved | Phase 1.11 separates reusable delivery from AI News settings. | Inject the token and require a destination on each send. Omit parse mode for plain text and retain HTML through the legacy wrapper. Require a 2xx response with Boolean `ok: true` and sanitize logging. | Support both domains while preserving the existing AI News caller contract. | An implicit default destination or a second infrastructure package. | Expected failures return `False`. Routing, chunking, and presentation stay with callers. Environment-derived Requests settings and redirects are disabled. |
 | ADR-031 | Destination-bound Finance delivery | Approved | Phase 1.12 needs explicit Finance delivery alongside the existing AI News route. | Inject the shared transport and bind one explicit destination. Validate a single plain-text report against a local 4,000 UTF-16 code-unit cap and propagate the transport result. | Prevent per-report destination mistakes and leave application composition outside the adapter. | Per-send routing overrides or reusing the AI News HTML chunker. | Invalid reports fail locally. Section-aware splitting and deployment verification remain deferred. |
+| ADR-032 | Personal Finance run orchestration | Approved | Phase 1.13 combines the Finance feature and delivery adapter into a single reporting workflow. | Inject the optional feature and delivery, use a caller-supplied date, and record independent run and quote-availability statuses. Handle only expected market data retrieval errors with a fixed unavailable section. | Preserve the difference between missing data and failed delivery without exposing provider errors. | Generic feature registries, broad exception handling, or internal dependency construction. | Disabled runs skip delivery. Unexpected errors propagate to the future entry point. No process exit codes are defined here. |
+
+
+## ADR-033 ? Independent Personal Finance entry point
+
+**Status:** Approved for Phase 1.14.
+
+**Context:** Finance requires an executable composition root without importing AI News startup configuration or changing the established AI News command.
+
+**Decision:** Add `python -m app.personal_finance_main`. During explicit execution, load only the repository-root `.env` without overriding process environment values, validate Finance settings before runtime dependency construction, assemble existing adapters, derive the report date using fixed IST (UTC+05:30), and translate run outcomes into exit codes 0, 1, 2, 3, or 4 as documented in the Personal Finance guide. Keep module import inert and catch unexpected ordinary exceptions only at the process boundary with sanitized logging.
+
+**Rationale:** Independent startup, configuration, delivery, and failure handling preserve module isolation while reusing the completed application components. The fixed offset is deterministic and avoids host timezone and timezone-database dependence for IST.
+
+**Alternatives considered:** Reuse `app.main` or `app.settings`; discover dotenv files in arbitrary parent directories; use the host local date; create a new composition framework; apply default freshness thresholds.
+
+**Consequences:** Missing dotenv files are harmless when environment configuration is complete. Finance thresholds remain explicit. Exit code 3 identifies degraded data despite accepted delivery. Production credentials, destination access, scheduler behavior, and VM Python version still require verification.
+
+## Phase 1.15 integration review record
+
+Phase 1.15 added no new runtime architecture decision. The cumulative Finance execution path and AI News regressions were verified with synthetic configuration, deterministic quote data, mocked HTTP, and blocked DNS/socket connections. The reviewed implementation remains the composition and boundary design recorded in ADR-026 through ADR-033.
+
+The review retains the shared transport behavior recorded in ADR-030: `ok: true` is required after HTTP success, redirects and Requests environment overrides are disabled, and errors are sanitized. Whether production requires a proxy remains unverified. Full evidence and open activation decisions are recorded in [Personal Finance release readiness](modules/PERSONAL_FINANCE_RELEASE_READINESS.md).

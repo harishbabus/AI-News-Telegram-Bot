@@ -22,13 +22,13 @@ Phase 1.1 completed the package foundation and domain models in one approved ite
 12. Complete in Phase 1.10. Add independent, explicitly loaded Personal Finance settings and configuration validation.
 13. Complete in Phase 1.11 — Shared Telegram Transport. Separate transport from settings, preserve existing AI News calls, and verify explicit destinations and plain-text Finance compatibility offline.
 14. Complete in Phase 1.12 — Multiple Telegram Destination Integration. Bind the Finance adapter to an explicit destination and verify both routes offline.
-15. Next, pending approval. Git Checkpoint 3.
-16. Phase 1.13 — Personal Finance Application Service. Wire Finance settings, retrieval, presentation, and delivery, with retrieval-failure handling.
-17. Add its independent application entry point.
-18. Complete unit and integration tests using controlled external-service boundaries.
-19. Validate the complete application and AI News regressions.
-20. Prepare deployment and verify operational prerequisites.
-21. Configure independent cron scheduling after explicit production approval and timezone verification.
+15. Complete. Git Checkpoint 3 (`a7bcbd0`).
+16. Complete in Phase 1.13 — Personal Finance Application Service. Coordinate the injected feature, report preparation, expected retrieval failures, and delivery outcomes.
+17. Complete in Phase 1.14 ? Independent Personal Finance Application Entry Point. Load settings explicitly, assemble dependencies, and define the independent process boundary.
+18. Complete in Phase 1.15. Integration and regression review of the Finance command, cross-component execution outcomes, AI News compatibility, security, and offline test safety. See the [release readiness review](modules/PERSONAL_FINANCE_RELEASE_READINESS.md).
+19. Current milestone: Git Checkpoint 4 packages Phases 1.13 through 1.15. The checkpoint commit is recorded in Git history, not hardcoded in this document.
+20. Next implementation phase: Phase 1.16 — Production Deployment Preparation. Verify operational prerequisites without activating live delivery.
+21. Pending Phase 1.17 — Cron Scheduling and Production Verification. Requires explicit approval, verified production timezone and runtime, resolved activation blockers, and an approved controlled execution. No Finance schedule is currently configured.
 
 ## Future planning
 

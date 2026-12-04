@@ -6,7 +6,7 @@ AI News is a one-shot Python application. The composition root is `app/main.py` 
 
 | Path | Responsibility and dependencies |
 | --- | --- |
-| `app/` | Entry point orchestrates fetching, selection, verification, model generation, and delivery. Settings load dotenv and validate at import. Config exposes compatibility constants. |
+| `app/` | `app/main.py` is the AI News entry point; its settings validate AI News configuration at import. `app/personal_finance_main.py` is an independent, explicitly initialized Finance composition root. `app.config` remains an AI News compatibility layer. |
 | `common/` | Shared article dataclass, title deduplication, constants, and standard logging. |
 | `news/` | RSS registries, feedparser collection, Telegram HTML formatting and splitting. |
 | `services/` | Editorial scoring, publisher verification via HTTP, summarization, and deterministic fallback rendering. |
@@ -16,6 +16,7 @@ AI News is a one-shot Python application. The composition root is `app/main.py` 
 | `personal_finance/report.py` | Generic immutable report sections and a pure composer for an explicit reporting date. Has no commodity dependencies. |
 | `personal_finance/settings.py` | Explicit loader for immutable finance settings from a supplied mapping or the process environment. Builds a freshness policy only when the feature is enabled. |
 | `personal_finance/delivery.py` | Finance report adapter that binds an injected shared transport to an explicit destination and sends validated plain text. |
+| `personal_finance/application.py` | Orchestrates one Finance run using the injected feature and delivery adapter. Reports data availability and delivery outcomes separately. |
 | `telegram/`, `mailer/` | Configuration-independent Telegram HTTP transport, an AI News compatibility wrapper, and email SMTP delivery. The mailer also renders the briefing HTML. |
 | `tests/` | Pytest tests and shared article, feed, and provider fixtures. Mocks replace external dependencies in unit tests. |
 | `scripts/`, `.github/workflows/` | VM runner, cron definition, SSH deployment, scheduled Actions run, and automated quality checks. |
@@ -89,7 +90,7 @@ Before Phase 1.11, `telegram.bot.send_message(message)` imported AI News credent
 
 `TelegramTransport(bot_token, timeout=10.0).send_message(chat_id, message, parse_mode=None)` receives the token at construction and an explicit destination per request. The shared transport uses one HTTPS form POST with normal TLS verification, no redirect following or retries, and Requests environment configuration disabled. The timeout applies separately to connection and reads. Plain text omits the parse-mode field. Existing HTML passes through verbatim. The transport returns `True` only for a 2xx response with a JSON object and Boolean `ok: true`. Expected failures return `False`. Routine logs use sanitized categories and HTTP status. A scoped connection-pool filter drops token-bearing send paths from urllib3 debug output.
 
-`PersonalFinanceTelegramDelivery(transport, chat_id=...)` binds a trimmed nonblank destination. Its `send_report(report)` accepts no route override and sends one unchanged plain-text report. The adapter validates report type, nonblank content, Unicode validity, and a local limit of 4,000 UTF-16 code units before delegating. It propagates the transport Boolean and has no settings, report composition, or calculation dependencies. The future application service will construct this adapter using validated Finance settings.
+`PersonalFinanceTelegramDelivery(transport, chat_id=...)` binds a trimmed nonblank destination. Its `send_report(report)` accepts no route override and sends one unchanged plain-text report. The adapter validates report type, nonblank content, Unicode validity, and a local limit of 4,000 UTF-16 code units before delegating. It propagates the transport Boolean and has no settings, report composition, or calculation dependencies. The Finance entry point constructs this adapter using validated Finance settings and injects it into the application service.
 
 ### Known limitations
 
@@ -100,7 +101,7 @@ Before Phase 1.11, `telegram.bot.send_message(message)` imported AI News credent
 
 ### Personal Finance domain
 
-The Finance settings module performs no import-time loading or validation. A caller explicitly loads Finance credentials, a dedicated chat, and feature settings. Loading neither initializes dotenv nor imports AI News settings or Telegram. The future entry point owns dotenv initialization. Optional comparison with the AI News destination detects equivalent identifiers locally, and actual destination verification remains an integration responsibility.
+The Finance settings module performs no import-time loading or validation. A caller explicitly loads Finance credentials, a dedicated chat, and feature settings. Loading neither initializes dotenv nor imports AI News settings or Telegram. The independent Finance entry point owns dotenv initialization. Optional comparison with the AI News destination detects equivalent identifiers locally, and actual destination verification remains an integration responsibility.
 
 The Personal Finance models validate quotes and calculate ratios in-process. `GoldApiProvider` satisfies the synchronous `CommodityMarketDataProvider` protocol using Requests. It turns an XAU or XAG USD spot response into a validated domain quote or raises `CommodityMarketDataError`. The adapter imports independently of application settings. See the [finance module guide](modules/PERSONAL_FINANCE.md).
 
@@ -111,6 +112,16 @@ The Personal Finance models validate quotes and calculate ratios in-process. `Go
 `GoldSilverRatioFeature` receives the retrieval service and freshness policy. It calls each once and returns an immutable accepted or rejected result containing the original ratio and assessment. Retrieval and domain-validation errors propagate before assessment. Acceptance is evaluated at calculation time and does not establish the accuracy or market timeliness of the underlying quotes.
 
 `format_gold_silver_ratio_result` branches on the typed outcome. It delegates accepted results to the existing commodity formatter, and renders rejected results as unavailable with all reasons in issue order. Both paths share source attribution and provider-update timestamps in Asia/Kolkata. The commodity presentation module creates generic `FinanceReportSection` values. The composer takes those prepared sections, in caller order, and an explicit date. Retrieval failures happen before there is a feature result and remain an application-service responsibility. If delivery uses the current HTML parse mode, the transport boundary must escape the plain text.
+
+`PersonalFinanceApplicationService` receives an optional feature and an explicit delivery adapter. With a feature present, it evaluates once, prepares one section, composes for the supplied date, and attempts delivery once. It catches only `CommodityMarketDataError` from feature evaluation and substitutes a fixed unavailable section containing no provider details. Formatting, composition, delivery, and domain validation exceptions otherwise propagate. An absent feature skips the entire run. The immutable result separates run status from quote availability. The independent Finance entry point loads settings and assembles dependencies.
+
+### Independent Personal Finance entry point
+
+`app.personal_finance_main` is the Finance composition root and runs with `python -m app.personal_finance_main`. Importing it does not load dotenv, validate configuration, create logging handlers, construct runtime dependencies, or access the network. During `main()`, it loads only `<repository-root>/.env` with `override=False`; process environment values take precedence, and a missing file is harmless. It then validates `PersonalFinanceSettings` before creating any network-capable dependency. It does not import `app.settings`, `app.config`, `app.main`, AI providers, AI News services, or the configured `telegram.bot` wrapper.
+
+When the ratio feature is enabled, the entry point passes the configured Gold API timeout to `GoldApiProvider`, reuses the policy already stored in settings, and constructs the existing ratio service and feature. When disabled, it constructs none of those commodity dependencies and the application service returns SKIPPED. It builds `TelegramTransport` with the explicit shared token and its own timeout default, binds the configured Finance destination through `PersonalFinanceTelegramDelivery`, and injects both dependencies into `PersonalFinanceApplicationService`.
+
+The reporting date is derived from an aware UTC instant converted to fixed UTC+05:30 (IST), independent of the host timezone and IANA timezone database availability. Logging is initialized during explicit execution only. Configuration errors return 2. SUCCESS and SKIPPED return 0, FAILED returns 1, DEGRADED returns 3, and unexpected ordinary exceptions return 4. The unexpected-error boundary logs only the stage and exception type. No process-level handler catches `KeyboardInterrupt` or `SystemExit`.
 
 ## Proposed target architecture
 
@@ -766,3 +777,11 @@ candidate set before either LLM prompt is generated:
 - the Python Insider feed uses its current official `/rss.xml` endpoint;
 - parser content-type warnings no longer discard a feed when usable entries were
   successfully parsed.
+
+## Phase 1.15 integration review
+
+The independent Finance composition path was exercised from settings loading through mocked commodity and Telegram HTTP. Acceptance, stale/skew/future quotes, retrieval failures, invalid quote payloads, Telegram rejection and timeout, disabled mode, configuration failures, degraded execution, and unexpected failures are covered. No additional runtime abstraction or behavior change was required.
+
+The shared Telegram transport intentionally requires Telegram's JSON `ok: true` in addition to HTTP success, disables redirects and Requests environment overrides, and sanitizes failure logging. These are not strict behavioral equivalences with the older wrapper. Deployments that depend on environment-configured HTTP proxies need direct-egress verification before activation. AI News formatting, chunking, destination, preview suppression, timeout, and call ordering remain covered by the original regression cases.
+
+See [Personal Finance release readiness](modules/PERSONAL_FINANCE_RELEASE_READINESS.md) for requirements traceability, offline safeguards, compatibility evidence, platform limits, and production activation blockers. Local integration evidence does not verify live provider quality, Telegram group identity, bot permissions, Oracle VM compatibility, or scheduler operation.

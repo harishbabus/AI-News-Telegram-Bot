@@ -8,7 +8,7 @@ Current project name is `AI-News-Telegram-Bot`.
 
 GitHub repository [harishbabus/AI-News-Telegram-Bot](https://github.com/harishbabus/AI-News-Telegram-Bot).
 
-Phases 1.1 through 1.5 landed in local checkpoint `e8a3c14` on `main`. Phases 1.6 through 1.9 landed in the second local checkpoint `1ed5324`. Phases 1.10 through 1.12 add independent Finance settings, shared Telegram transport, and destination-bound Finance delivery. These phases remain uncommitted.
+Phases 1.1 through 1.5 landed in local checkpoint `e8a3c14` on `main`. Phases 1.6 through 1.9 landed in the second checkpoint `1ed5324`. Phases 1.10 through 1.12 landed in the third checkpoint `a7bcbd0`. Phases 1.13 through 1.15 completed the Personal Finance application service, independent entry point, and release verification; Git Checkpoint 4 packages those changes.
 
 ## Verified functionality and completed work
 
@@ -219,14 +219,64 @@ Added `personal_finance/delivery.py` and `tests/personal_finance/test_finance_de
 
 Runtime validation used Python 3.14.5. Both new Python files passed the Python 3.12 grammar check. A local 3.12 runtime was unavailable. A fresh process constructed the adapter with all six configuration variables removed, dotenv disabled, and network access blocked. Import and construction loaded shared transport and Requests independently of settings, the AI News wrapper, and finance market data, calculation and report modules. The same process then ran an offline Finance send without AI credentials or `CHAT_ID`. No dependencies changed and no live sends occurred.
 
+## Phase 1.13 validation
+
+Added `personal_finance/application.py` and `tests/personal_finance/test_finance_application.py`. The service coordinates the injected feature, formatter, composer, and delivery adapter. It skips disabled runs, handles only expected market data retrieval failures, and keeps data availability separate from delivery success. The [Finance guide](modules/PERSONAL_FINANCE.md#application-service) records all seven outcomes.
+
+| Check | Result |
+| --- | --- |
+| Ruff, Black, strict mypy, `pip check`, `git diff --check` | Passed. Black and mypy checked 83 files. |
+| Focused application suite | 31 passed. No warnings. |
+| Focused Finance suite | 284 passed, including 31 new application tests. |
+| Full suite, with and without coverage | 403 passed in each run, including all 372 earlier cases and all 85 original AI News cases. Zero failures or skips. The existing Gemini SDK deprecation warning remains. |
+| Statement coverage | 97% overall (3,343/3,461), 92% application source (1,368/1,481), and 100% Personal Finance (408/408). |
+| Application coverage | 100% statements (46/46) and branches (8/8). |
+
+Offline end-to-end tests assembled synthetic settings, an in-memory provider, the real feature and presentation components, the Finance delivery adapter, and mocked HTTP. They verified accepted, rejected, retrieval failure, delivery failure, and disabled runs. An isolated process exercised the injected service with all six configuration variables removed, dotenv disabled, and outbound connections and DNS blocked. It loaded no Finance or AI News settings, AI providers, AI News Telegram wrapper, or concrete Gold API adapter. Runtime verification used Python 3.14.5. Both new files passed the Python 3.12 grammar check, and a 3.12 runtime was unavailable locally.
+
+## Phase 1.14 validation
+
+Added `app/personal_finance_main.py` and `tests/personal_finance/test_finance_main.py`. The independent command is `python -m app.personal_finance_main`. Import has no startup side effects. `main()` configures console logging, loads only the repository-root `.env` with process values taking precedence, validates Finance settings, composes the existing provider, feature, application, and delivery components, resolves an explicit IST report date, and maps outcomes to process exit codes. AI News configuration and runtime modules are not imported.
+
+The entry point uses a fixed standard-library UTC+05:30 timezone, avoiding a Windows IANA timezone database dependency. Runtime and integration verification used Python 3.14.5. Python 3.12 grammar compatibility passed; a local Python 3.12 runtime remains unavailable.
+
+| Check | Result |
+| --- | --- |
+| Ruff, Black, strict mypy, `pip check`, `git diff --check` | Passed. |
+| Entry-point tests | 36 passed, including production composition, mocked commodity and Telegram HTTP, status mapping, configuration isolation, and the execution guard. |
+| Full suite, with and without coverage | 439 passed, including 320 Personal Finance tests and all 85 original AI News tests. Zero failures or skips. The existing Gemini SDK deprecation warning remains. |
+| Statement coverage | 97% overall (3,690/3,811); 93% application source (1,446/1,559); 100% Personal Finance (408/408). |
+| Entry-point coverage | 100% statements (78/78) and branches (10/10). |
+| Fresh-process checks | Import without configuration and guarded execution with missing synthetic configuration returned code 2. Dotenv was disabled, DNS and socket connections blocked, and no AI News settings, providers, or Telegram wrapper loaded. |
+
+Process codes are 0 for SUCCESS or SKIPPED, 1 for FAILED delivery, 2 for Finance configuration errors, 3 for DEGRADED delivery of an unavailable report, and 4 for unexpected ordinary exceptions. Unexpected errors are logged by stage and exception category without raw messages or tracebacks.
+
 ## Technical debt and open verification
 
-- The AI News wrapper selects one configured destination. Finance delivery binds an explicit destination, and production wiring and bot permission checks are pending. AI News settings still validate AI credentials at import and parse the SMTP port even when email is disabled.
+- The AI News wrapper selects one configured destination. The Finance entry point binds its configured destination explicitly; production bot permissions and destination identity still require verification. AI News settings still validate AI credentials at import and parse the SMTP port even when email is disabled.
 - AI News orchestration ignores individual Telegram send results and logs broad exceptions without explicitly failing the job. Its chunker does not account for HTML structure, grapheme clusters, or Telegram's post-parsing length rules. Section-aware Finance splitting remains deferred.
 - Sequential RSS retrieval, best-effort publisher verification, in-memory deduplication, and hard-splitting long HTML paragraphs limit reliability.
 - Quality CI uses Python 3.14, scheduled GitHub Actions uses 3.12, and the deployment workflow is triggered independently of quality CI. Confirm VM timezone and which schedules are active before adjusting production scheduling.
 - Production limits for quote age, timestamp skew, and future tolerance are unapproved. Typical upstream data delay and skew, weekend and holiday behavior, delivery-time freshness, retry policy, and explicit onward redistribution terms remain open. Confirm the production VM's Python version and scheduler configuration, finance bot access and destination, and the proposed 07:05 IST schedule before rollout. See the [decision register](DECISIONS.md) and [finance design](modules/PERSONAL_FINANCE.md).
 
+## Phase 1.15 integration and regression review
+
+Phase 1.15 reviewed the cumulative implementation through the independent Finance entry point. The review added focused end-to-end and subprocess cases to `tests/personal_finance/test_finance_main.py`. The production composition path was exercised with synthetic settings, deterministic quote timestamps, mocked market-data and Telegram HTTP, and offline audit hooks. No runtime defect was confirmed and no application code changed in this phase.
+
+| Check | Result |
+| --- | --- |
+| Ruff, Black, strict mypy, `pip check`, `git diff --check` | Passed. |
+| Personal Finance tests | 338 passed. |
+| Full suite | 457 passed, 0 failed, 0 skipped; all 85 original AI News regression cases remain. One existing Gemini SDK `DeprecationWarning` remains. |
+| Overall statement coverage | 97% (3,762/3,883). |
+| Application source coverage | 93% (1,446/1,559), excluding tests. |
+| Personal Finance statement coverage | 100% (408/408). |
+| Focused statement and branch coverage | Settings 100% (84/84 statements, 18/18 branches); shared transport 100% (56/56, 14/14); Finance delivery 100% (20/20, 8/8); application service 100% (46/46, 8/8); entry point 100% (78/78, 10/10). |
+| Configuration and network isolation | Synthetic configuration; dotenv disabled; DNS and socket connections blocked by an audit hook; all external HTTP boundaries mocked. |
+| Tracked coverage data | `.coverage` remained unchanged; coverage output used a temporary file. |
+
+The detailed requirements matrix, integration acceptance outcomes, security review, platform limits, and production blockers are in [Personal Finance release readiness](modules/PERSONAL_FINANCE_RELEASE_READINESS.md). No live endpoints, credentials, email, production infrastructure, or scheduler were used.
+
 ## Pending and next step
 
-Phases 1.10 through 1.12 are ready for Git Checkpoint 3 after explicit approval. Phase 1.13 — Personal Finance Application Service — follows the checkpoint. Production limits, destination identity verification, delivery-time checks, and retrieval-failure orchestration remain open. See the [roadmap](ROADMAP.md).
+Phase 1.15 review is complete. **Git Checkpoint 4 is the current local checkpoint milestone.** Phase 1.16 — Production Deployment Preparation — is next. Phase 1.17 — Cron Scheduling and Production Verification — remains pending explicit approval and verification. The application is ready for deployment preparation but not verified or approved for live production activation. Production freshness thresholds, representative provider behavior, redistribution terms, actual Telegram destination identity and bot permissions, proxy requirements, VM Python/dependencies, dotenv deployment, active schedules and overlap, Finance cron, exit-code handling, controlled live execution, and rollback remain unresolved. No deployment or schedule changes were made.

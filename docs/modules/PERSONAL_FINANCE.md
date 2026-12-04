@@ -2,11 +2,11 @@
 
 ## Purpose and initial scope
 
-Personal Finance will deliver automated market information, indicators, analytics, and alerts through Telegram. Its first feature is a daily Gold–Silver Ratio report. The commodity domain, retrieval, freshness, typed feature outcomes, section formatting, and generic report composition are implemented. Application-level orchestration, delivery, and scheduling are future work.
+Personal Finance will deliver automated market information, indicators, analytics, and alerts through Telegram. Its first feature is a daily Gold–Silver Ratio report. The commodity domain, retrieval, freshness, typed feature outcomes, presentation, destination-bound delivery, and injected application service are implemented. Entry point assembly, production configuration, and scheduling are future work.
 
 ## Implemented package and proposed extensions
 
-The Finance implementation through Phase 1.12 includes these files.
+The Finance implementation through Phase 1.13 includes these files.
 
 ```text
 personal_finance/
@@ -14,6 +14,7 @@ personal_finance/
     report.py
     settings.py
     delivery.py
+    application.py
     commodities/
         __init__.py
         models.py
@@ -39,6 +40,7 @@ tests/
         test_commodity_result_formatter.py
         test_finance_settings.py
         test_finance_delivery.py
+        test_finance_application.py
 ```
 
 The proposed structure adds an entry point under `app/`, orchestration under `services/`, and a runner under `scripts/` when those steps are approved.
@@ -93,7 +95,7 @@ The policy uses provider timestamps, which may differ from market observation ti
 
 ## Configuration and Telegram
 
-`load_personal_finance_settings(environ=None)` reads the process environment. With a supplied mapping, including an empty one, it reads that mapping exclusively. Both settings models are frozen and slotted. The module imports without loading or validating environment values, and the loader does not read files, modify the supplied mapping or environment, or initialize dotenv. The future entry point will initialize dotenv explicitly before calling the loader.
+`load_personal_finance_settings(environ=None)` reads the process environment. With a supplied mapping, including an empty one, it reads that mapping exclusively. Both settings models are frozen and slotted. The module imports without loading or validating environment values, and the loader does not read files, modify the supplied mapping or environment, or initialize dotenv. The independent entry point initializes dotenv explicitly before calling the loader.
 
 | Variable | Required | Default | Accepted value |
 | --- | --- | --- | --- |
@@ -171,12 +173,46 @@ Silver updated: 2026-12-04 15:11:44 IST
 | `GOLD_TIMESTAMP_IN_FUTURE` | Gold quote timestamp is ahead of the permitted time tolerance. |
 | `SILVER_TIMESTAMP_IN_FUTURE` | Silver quote timestamp is ahead of the permitted time tolerance. |
 
-Retrieval failures occur before the feature returns a result. A future application service can handle those failures and supply its own unavailable section. Both presentation functions emit literal plain text. HTML escaping remains the delivery layer's responsibility.
+Retrieval failures occur before the feature returns a result. The application service handles expected retrieval failures by supplying a fixed unavailable section. Both presentation functions emit literal plain text. HTML escaping remains a delivery concern for senders using HTML mode.
+
+## Application service
+
+`PersonalFinanceApplicationService(gold_silver_ratio_feature=..., delivery=...)` takes both dependencies as keyword arguments. An absent feature means disabled. `run(report_date)` uses the supplied date and returns a frozen `FinanceRunResult(status, gold_silver_ratio_status)` without including report text or credentials.
+
+The service evaluates an enabled feature once. Accepted and rejected results go through the existing commodity result formatter. If feature evaluation raises `CommodityMarketDataError`, the service creates an unavailable section that says the quote could not be retrieved and the ratio was omitted. It includes no prices, provider timestamps, or exception details. The service composes and sends the report once. Domain validation, presentation, and unexpected delivery errors propagate. The independent entry point owns dependency assembly and process-level error handling.
+
+| Feature outcome | Delivery result | Run status | Gold–Silver Ratio status |
+| --- | --- | --- | --- |
+| Accepted | Accepted by Telegram | `SUCCESS` | `AVAILABLE` |
+| Accepted | Failed | `FAILED` | `AVAILABLE` |
+| Rejected | Accepted by Telegram | `DEGRADED` | `UNAVAILABLE` |
+| Rejected | Failed | `FAILED` | `UNAVAILABLE` |
+| Retrieval error | Accepted by Telegram | `DEGRADED` | `UNAVAILABLE` |
+| Retrieval error | Failed | `FAILED` | `UNAVAILABLE` |
+| Disabled | Skipped | `SKIPPED` | `DISABLED` |
+
+Offline integration uses synthetic settings, an in-memory provider, real presentation and delivery components, and mocked HTTP. An accepted Telegram API response establishes delivery acceptance. Actual bot access, production thresholds, and scheduling remain unverified.
+
+## Independent application entry point
+
+Run the independent Finance application with `python -m app.personal_finance_main`. Import is inert. Explicit execution initializes logging, loads only the repository-root `.env` with `override=False`, validates Finance settings, assembles existing dependencies, resolves the report date in fixed IST (UTC+05:30), and invokes `PersonalFinanceApplicationService`. Process environment variables take precedence over dotenv values. A missing root dotenv file is not an error when process configuration is complete. Parent-directory dotenv discovery is deliberately avoided.
+
+Configuration validation occurs before provider or transport construction. The entry point reuses the configured Gold API timeout and the already validated freshness policy. Disabled ratio settings create no commodity provider, service, or feature; the application returns SKIPPED without sending. Telegram uses the shared token, the transport's own timeout default, and the explicit `PERSONAL_FINANCE_CHAT_ID` through the destination-bound Finance delivery adapter. It never uses the AI News wrapper or falls back to `CHAT_ID`.
+
+Exit codes are: SUCCESS 0, SKIPPED 0, FAILED 1, Personal Finance configuration failure 2, DEGRADED 3, and unexpected ordinary application failure 4. DEGRADED means Telegram accepted an unavailable-data report, but the financial data objective was not fully met. Scheduler wrappers must distinguish this from complete success and should not blindly retry every nonzero code. Configuration messages follow the settings module's sanitized contract. Unexpected failures log only the execution stage and exception category. No failure notification or automatic retry is sent.
+
+The fixed standard-library IST offset avoids dependence on Windows or Linux IANA timezone databases for this India-only date requirement. It does not change the host timezone. Actual production credentials, destination permissions, freshness thresholds, retry policy, VM Python version, and schedule remain to be verified. The command does not modify AI News startup behavior.
 
 ## Scheduling and storage
 
-Preserve the AI News command `python -m app.main` and its existing schedule. The proposed finance command is `python -m app.personal_finance_main`. Run the jobs independently. The proposed 07:05 IST finance schedule requires approval and verification of the production timezone before setting cron. SQLite is a future historical storage proposal. Phase 1 excludes a database unless separately approved.
+Preserve the AI News command `python -m app.main` and its existing schedule. The Finance command is `python -m app.personal_finance_main`. Run the jobs independently. The proposed 07:05 IST finance schedule requires approval and verification of the production timezone before setting cron. SQLite is a future historical storage proposal. Phase 1 excludes a database unless separately approved.
 
 ## Testing
 
 Phase 1.1 tests cover the domain models. Phase 1.2 tests use an in-memory provider to verify the protocol. Phase 1.4 tests exercise the Requests adapter with offline response objects. Phase 1.5 tests cover complete section output, rounding and precision, date rollover, same and distinct sources, and alternate currencies and units. Phase 1.6 tests cover retrieval order, UTC and injected clocks, preserved quotes, retrieval failures, and domain validation. Separate credential-free processes verified adapter construction, formatter execution, and feature-service execution with outbound connections blocked. See [project status](../PROJECT_STATUS.md) for measured results.
+
+## Integration and release readiness
+
+Phase 1.15 exercised the actual entry-point composition with synthetic settings and mocked Gold API and Telegram HTTP. It covered accepted, stale, skewed and future quotes; gold and silver retrieval failures; invalid quote data; Telegram API rejection and timeout; disabled configuration; invalid settings; and process outcomes. Deterministic quote timestamps are used. The full suite retains all original AI News regressions.
+
+The workflow is ready for deployment preparation, but not verified or approved for production activation. Production quote thresholds, upstream timing and market-closure behavior, delivery-time freshness, retries, redistribution terms, destination identity and bot access, production runtime, dotenv/deployment setup, scheduler ownership, overlap, exit-code handling, rollback, and first controlled execution remain unresolved. Read the [release readiness review](PERSONAL_FINANCE_RELEASE_READINESS.md) for the evidence matrix and item-by-item classifications.
