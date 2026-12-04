@@ -22,10 +22,17 @@
 
 [Settings](../../app/settings.py) load dotenv and validate during import. Required names are `BOT_TOKEN`, `CHAT_ID`, and the selected AI key. `AI_PROVIDER` defaults to Gemini. `EMAIL_ENABLED` defaults to false. Other email settings cover sender, recipient, app password, SMTP host, and port. Port parsing occurs during import even when email is disabled. [Compatibility exports](../../app/config.py) are used by providers and Telegram.
 
-[Logging](../../common/logger.py) uses standard logging at INFO with timestamp, level, and message. The VM runner redirects output to `logs/cron.log`. [VM cron](../../scripts/cron.txt) and [GitHub Actions](../../.github/workflows/daily.yml) both declare a 00:30 schedule, corresponding to 06:00 IST for a UTC scheduler. Live activation is unverified.
+[Logging](../../common/logger.py) uses standard logging at INFO with timestamp, level, and message. `scripts/run.sh` keeps appending stdout/stderr to `logs/cron.log` and writes separate sanitized UTC runner records; it shares an advisory lock with the Finance runner. The VM cron still invokes it through Bash at `30 0 * * *`, corresponding to 06:00 IST on the audited UTC host. The GitHub Actions delivery workflow remains unchanged pending controlled migration. Its hosted enablement is unverified.
 
 [Tests](../../tests/) cover fetches, deduplication, verification, scoring, prompts, summaries and fallback paths, Telegram splitting and sending, email formatting, and orchestration. Shared fixtures provide articles, mock providers, and feed data. Tests mock external boundaries including Telegram HTTP and provider calls.
 
 ## Known limitations and future improvements
 
 The AI News wrapper still selects one configured destination and depends on the existing settings. A failed chunk does not stop or fail the run. The splitter uses Python string length with a 4,000-character budget, prefers paragraph breaks, and hard-splits oversized paragraphs. It is unaware of HTML tags and entities, grapheme clusters, and Telegram's post-parsing length accounting. Shared transport sends prepared content as-is. RSS retrieval is sequential and has no explicit timeout at its fetch call site. Deduplication is in-memory per run.
+
+The runner preserves the existing Python process status, but AI News currently catches ordinary application exceptions and may return zero, and it does not make unsuccessful Telegram delivery fail the process. Runner exit zero therefore does not establish successful delivery. The runner does not retry. Linux lock/signal behavior is covered by offline tests that must execute in Ubuntu CI; it has not been verified on the production VM.
+
+
+## Production Telegram channel verification
+
+The existing AI News destination resolves to a Telegram channel. Read-only Bot API verification confirmed the bot is an administrator and `can_post_messages=true`. No test message was sent, so actual delivery remains outside this verification. See the [sanitized destination verification report](../deployment/TELEGRAM_DESTINATION_VERIFICATION.md).

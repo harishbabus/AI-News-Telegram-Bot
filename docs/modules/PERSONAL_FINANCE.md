@@ -113,17 +113,15 @@ When disabled, the loader ignores freshness variables and omits the policy. It s
 
 `CHAT_ID` is optional and used solely to reject local destination collisions. Numeric comparison normalizes sign and zero padding. Textual comparison ignores case and one optional leading `@`. The loader retains the trimmed Finance identifier as a string and never uses the AI News destination as a fallback. Configuration-only comparison cannot determine whether different identifiers refer to the same Telegram chat. Actual verification remains an integration task. AI provider credentials and AI News email settings are unnecessary for Finance.
 
-Illustrative placeholders for an enabled deployment. Supply owner-approved thresholds separately and keep real secrets outside Git.
+For preparation, use the [sanitized Finance configuration overlay](../deployment/PERSONAL_FINANCE_PREPARATION.env.example). It explicitly sets the feature to `false`, omits thresholds, and contains placeholders only. Merge reviewed Finance keys into the existing root `.env` only after separate approval; do not replace the existing AI News configuration with the template. The Finance destination remains required even while the feature is disabled.
 
 ```text
-BOT_TOKEN=<bot-token>
-PERSONAL_FINANCE_CHAT_ID=<finance-chat-id>
-FINANCE_GOLD_SILVER_RATIO_ENABLED=true
+PERSONAL_FINANCE_CHAT_ID=<verified-finance-destination>
+FINANCE_GOLD_SILVER_RATIO_ENABLED=false
 FINANCE_GOLD_API_TIMEOUT_SECONDS=10
-FINANCE_GOLD_SILVER_MAX_QUOTE_AGE_SECONDS=<approved-positive-integer>
-FINANCE_GOLD_SILVER_MAX_TIMESTAMP_SKEW_SECONDS=<approved-nonnegative-integer>
-FINANCE_GOLD_SILVER_MAX_FUTURE_TOLERANCE_SECONDS=<approved-nonnegative-integer>
 ```
+
+Configuration progresses through three explicitly reviewed states: existing AI News production with Finance absent; Finance preparation with the feature disabled and no thresholds; and Finance activation only after the destination, all three owner-approved thresholds, controlled execution, and scheduler have separate approval. No state transition was made to production during Phase 1.16.5.
 
 Phase 1.11 added [shared Telegram transport](../../telegram/transport.py). It accepts a token at construction and a destination on each send. The default 10-second timeout applies separately to connection and reads. The AI News compatibility wrapper continues to import its existing settings.
 
@@ -203,6 +201,8 @@ Exit codes are: SUCCESS 0, SKIPPED 0, FAILED 1, Personal Finance configuration f
 
 The fixed standard-library IST offset avoids dependence on Windows or Linux IANA timezone databases for this India-only date requirement. It does not change the host timezone. Actual production credentials, destination permissions, freshness thresholds, retry policy, VM Python version, and schedule remain to be verified. The command does not modify AI News startup behavior.
 
+The actual entry-point dotenv initializer was exercised using an isolated synthetic project-root `.env`: file values loaded, existing process values took precedence, missing configuration failed safely, disabled mode loaded without thresholds, and enabled mode built the freshness policy from explicit synthetic thresholds. No production dotenv content was read.
+
 ## Scheduling and storage
 
 Preserve the AI News command `python -m app.main` and its existing schedule. The Finance command is `python -m app.personal_finance_main`. Run the jobs independently. The proposed 07:05 IST finance schedule requires approval and verification of the production timezone before setting cron. SQLite is a future historical storage proposal. Phase 1 excludes a database unless separately approved.
@@ -216,3 +216,16 @@ Phase 1.1 tests cover the domain models. Phase 1.2 tests use an in-memory provid
 Phase 1.15 exercised the actual entry-point composition with synthetic settings and mocked Gold API and Telegram HTTP. It covered accepted, stale, skewed and future quotes; gold and silver retrieval failures; invalid quote data; Telegram API rejection and timeout; disabled configuration; invalid settings; and process outcomes. Deterministic quote timestamps are used. The full suite retains all original AI News regressions.
 
 The workflow is ready for deployment preparation, but not verified or approved for production activation. Production quote thresholds, upstream timing and market-closure behavior, delivery-time freshness, retries, redistribution terms, destination identity and bot access, production runtime, dotenv/deployment setup, scheduler ownership, overlap, exit-code handling, rollback, and first controlled execution remain unresolved. Read the [release readiness review](PERSONAL_FINANCE_RELEASE_READINESS.md) for the evidence matrix and item-by-item classifications.
+
+## Independent application runner
+
+`scripts/run_personal_finance.sh` invokes `app.personal_finance_main` with the selected virtual-environment interpreter and the caller-independent application root. It uses the same stable Linux `flock` as AI News, appends stdout/stderr to `logs/personal_finance.log`, and records sanitized runner lifecycle events separately. It never sources dotenv or configures Finance settings; the Python entry point remains responsible for configuration. Runner exit codes 75 and 78 represent lock contention and infrastructure preflight failure. Finance application codes 0 through 4 pass through unchanged, without automatic retries. Linux execution verification is pending the Ubuntu CI matrix; this is not production activation.
+
+See [Application Runners and Operational Locking](../deployment/APPLICATION_RUNNERS_AND_OPERATIONAL_LOCKING.md) for the shared lock path, permissions, signal behavior, future release-layout contract, and remaining operational prerequisites.
+
+Phase 1.16.5A secured the existing production root dotenv file to mode `0600` after explicit approval and owner/execution-user checks; its values were not read. Phase 1.16.5B prepared a disabled placeholder template and verified synthetic dotenv loading offline. Final production Finance configuration (Phase 1.16.5C), production thresholds, and activation remain pending. See the [configuration readiness assessment](../deployment/PERSONAL_FINANCE_CONFIGURATION_READINESS.md).
+
+
+## Production Telegram channel verification
+
+The intended production AI News and Finance destinations are Telegram channels. Read-only verification resolved the owner-supplied identifiers as distinct channels and confirmed the bot is an administrator with `can_post_messages=true` in each. The shared transport and Finance adapter accept explicit channel identifiers without code changes. Actual message delivery remains unverified because no send method was called. The Finance identifier has not been added to production configuration; see the [verification report](../deployment/TELEGRAM_DESTINATION_VERIFICATION.md). Generic architecture and transport interfaces continue to use destination terminology because they are not limited to channels.

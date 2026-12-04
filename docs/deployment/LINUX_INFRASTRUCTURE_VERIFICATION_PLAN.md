@@ -1,0 +1,189 @@
+# Linux Infrastructure Verification Plan
+
+**Phase:** 1.16.6C-V — preparation only
+**Status:** Linux execution remains unverified; no publication or workflow run is approved.
+**Production activation:** not approved.
+
+## Current verification gap
+
+The shared application runners and Linux `flock` tests are implemented locally. The development host is Windows, WSL is not installed, and no local Bash/`flock` environment or ShellCheck was found. The 36 infrastructure test cases were therefore skipped locally. Static review is not evidence of Linux process, signal, or lock behavior. The existing Ubuntu GitHub Actions matrix is the practical validation environment, provided its hosted workflow inventory is first checked read-only and the test-cleanup issue below is fixed.
+
+## Available Linux execution alternatives
+
+| Option | Finding | Assessment |
+| --- | --- | --- |
+| Existing local Linux/WSL | WSL is absent; no Bash/`flock`/ShellCheck installation was found. | Unavailable without installing prohibited tools. |
+| Isolated GitHub Actions validation branch | Existing workflow uses Ubuntu runners, but its push filters currently cover only `main` and `develop`; the proposed validation branch would not run it yet. | Preferred after hosted workflow safety review, a narrow trigger addition, and separate approval to commit/publish/run. |
+| Other existing isolated Linux environment | No other approved nonproduction Linux runner is established by local evidence. | Not available/verified. The production VM is explicitly excluded as a test sandbox. |
+
+## Runner static review
+
+The two runners source one helper and resolve the same exclusive `operations.lock` under the resolved operational state directory. The lock is not keyed by application, cwd, or release SHA. Explicit `APP_STATE_DIR` is shared by both runners. Without it, the default is derived from the logical parent of the resolved `APP_ROOT`; a release deployment that changes the application-root spelling can therefore change the default lock location. A future release layout must use a stable `current` path consistently or set the same absolute external `APP_STATE_DIR` for runners and deployment.
+
+The runners choose an explicit interpreter, validate app root and entry-point files, and do not fall back to a global Python. They append separate application logs, use quoted path expansions, apply `umask 077` to newly created operational files, and reject unsafe existing state/log files rather than changing their permissions. They keep the lock descriptor open through child execution, and the child inherits that descriptor. Signal traps forward INT/TERM/HUP to the direct child and wait; the lock remains held while any process retains the descriptor. This is a static source review, not runtime confirmation. Independently daemonized descendants, uncatchable termination, direct Python invocation, and noncooperating processes remain outside the guarantee.
+
+The scripts use LF line endings and are intended to be invoked with Bash. Their Git executable mode is `100644`; current scheduler conventions invoke them through `/bin/bash`, so executable mode is not needed for that invocation. The existing scheduled command and future release layout must still be checked during adoption. No production paths or permissions were inspected in this phase.
+
+### Confirmed test-harness cleanup risk
+
+In `test_sigterm_is_forwarded_and_lock_is_released`, the synthetic child sleeps for 20 seconds. If the readiness assertion fails before the test sends SIGTERM, the `Popen` process is not protected by `finally` cleanup and may remain alive until its sleep ends. Several concurrency tests likewise lack unconditional cleanup if an earlier assertion or bounded `communicate` fails. This does not establish a runner defect, but it is a CI reliability and process-leak risk. Add `try/finally` cleanup with bounded terminate/kill/reap behavior (ideally through a shared process-cleanup fixture) before publishing or triggering the validation branch. Then verify failure paths cannot leave a child behind. No test or runner code was changed in this preparation phase.
+
+## Linux infrastructure test safety
+
+The 36 cases in `tests/test_application_runners.py` are guarded by Linux, Bash, and `flock` capability checks. They create temporary application roots and synthetic executable interpreters; they do not execute `app.main` or `app.personal_finance_main`, read production dotenv files, or use production paths/credentials. Lock holders and fake applications use bounded waits, and ordinary sleeps are short. The signal test's 20-second child plus incomplete exceptional cleanup is the identified risk above. Before Ubuntu execution, the test suite should be hardened so every spawned process is reaped on assertion failure and timeout.
+
+The capability guard should evaluate true on a standard Ubuntu GitHub-hosted runner with Bash and util-linux `flock`; CI must report the exact skip count and reason. Acceptance is 36 executed infrastructure cases and zero skips on Ubuntu. The tests exercise actual Linux advisory-lock semantics only when run there.
+
+## Local workflow and hosted workflow assessment
+
+The local `.github/workflows/quality.yml` triggers on pushes to `main` and `develop` and on pull requests. It does not currently trigger on `validation/linux-runner-infrastructure`. Add only that exact branch to the quality workflow push filters for the approved validation run. The deployment job retains its literal `false` guard and trusted-main condition; the validation branch cannot satisfy the main ref restriction. Do not add credentials or call the legacy deployment script.
+
+The local `.github/workflows/daily.yml` defines a scheduled AI News run and manual dispatch with secret references. A push to the proposed validation branch does not trigger it under this local definition. The local tree deletes `.github/workflows/deploy.yml`, but that does not establish the hosted state. A hosted legacy push-deploy workflow or other secret-bearing workflow may still exist. GitHub-hosted workflow inventory, branch rules, and recent run history have not been inspected. A narrowly scoped, read-only GitHub inspection is required before any branch publication; do not retrieve secret values or trigger workflows.
+
+Local workflow evidence is not proof of current GitHub configuration. Until hosted inventory is verified, it is not possible to establish that publication cannot trigger an independently configured deployment or application delivery workflow.
+
+## Deployment inactivity and event contract
+
+The local validation snapshot contains the quality workflow with Python 3.12/3.14 tests, the literal false deployment condition, and no local standalone deployment workflow. Quality jobs use synthetic variables, reference no production secrets, and have read-only `contents` workflow permission. The validation branch is not main and cannot satisfy the deploy job's trusted event/ref requirements. The actual hosted workflows remain unknown, so this is a local-only safety finding.
+
+The daily workflow remains unchanged locally; its schedule/manual delivery path is not activated or retired by this phase. No application module, deployment command, or production service is to be executed by the validation branch.
+
+## CI network isolation limits
+
+The pytest job loads `.github/ci/sitecustomize.py`, which blocks Python-level socket connection and DNS operations in the pytest process. This is not an operating-system firewall and does not prove that native extensions or arbitrary subprocesses cannot access the network. The runner tests themselves invoke only synthetic shell scripts and local utilities (`bash`, `flock`, `sleep`) and contain no HTTP/network command. Existing application tests mock external service boundaries. Dependency installation occurs before the Python guard and uses package-index network access; that is separate from application-test execution. Do not claim general subprocess network isolation.
+
+## Required Ubuntu validation
+
+After the test cleanup fix, local workflow trigger adjustment, hosted read-only safety review, and separate publication/workflow approval, run the complete quality workflow on the isolated branch. Required evidence:
+
+1. Static job: Ruff, Black check, strict MyPy, Bash syntax for all runner scripts, LF checks, executable-mode review, and ShellCheck only if already installed.
+2. Python 3.12 and 3.14 matrix: report interpreter versions, install declared dependencies, `pip check`, full pytest suite with coverage, and no skipped Linux infrastructure tests.
+3. Confirm 457 existing regressions plus 36 infrastructure cases = 493 tests, including all 85 original AI News cases, with actual pass/skip counts shown. The reported Python coverage is not shell coverage.
+4. Preserve `fail-fast: false`, job timeouts, `contents: read`, synthetic configuration, no production secrets, and literal-false deployment guard.
+5. Inspect the GitHub run to ensure the intended commit SHA was tested and no unexpected workflow executed. A green summary alone is insufficient if the infrastructure test module was skipped.
+
+Action references remain mutable tags (`actions/checkout@v4`, `actions/setup-python@v5`); immutable references were not independently verified. Do not invent SHAs. This remains a supply-chain review item.
+
+## Git preservation and publication plan
+
+No files were staged, committed, pushed, or branched in this phase. The working `main` contains four prior local commits plus uncommitted work. Keep it intact. After the process-cleanup fix, hosted workflow review, and explicit approval, create a dedicated local branch from the current local `main`, then create one validation commit from an explicitly reviewed file list. Do not amend prior checkpoints, force-push, or use `git add .`.
+
+The candidate snapshot consists of the reviewed local Phase 1.16.6B/C changes and required documentation, including `.github/workflows/quality.yml`, `.github/ci/sitecustomize.py`, deletion of the local legacy `.github/workflows/deploy.yml`, `scripts/run.sh`, `scripts/run_personal_finance.sh`, `scripts/runner_common.sh`, `tests/test_application_runners.py`, and the current uncommitted project/deployment documentation and preparation template. Before staging, enumerate and inspect every path in `git status --short --untracked-files=all`; exclude generated files, actual dotenv files, `.coverage`, `.venv`, caches, temporary files, and unrelated material. The new plan document belongs in the candidate documentation set. No file is staged now.
+
+Proposed local commit message: `test(ci): validate Linux application runners`
+Proposed remote branch: `validation/linux-runner-infrastructure`
+
+The quality workflow must explicitly include that branch before publication. Publish only after separate approval and successful read-only hosted workflow review. If validation fails, fix the same validation branch and rerun; do not publish a second competing branch or deploy. After successful CI, integrate by a reviewed normal merge or cherry-pick to `main` only with separate approval; do not rewrite existing checkpoint history. If the same changes later enter `main`, avoid duplicating the validation commit by merging/cherry-picking that commit rather than recreating its diff.
+
+## Public repository security review
+
+The candidate files must receive a sanitized review for credentials, actual destination identifiers, SSH material, host details, credential-bearing URLs, local filesystem paths, generated coverage, caches, venvs, and temporary artifacts. `.gitignore` excludes actual `.env`, `.venv`, logs, Python caches, but `.coverage` is tracked and must remain unchanged and excluded from this publication. The actual `.env` is not tracked according to local Git metadata; do not read it. Pattern scans are useful but cannot prove absence of secrets. This phase's local path/status review found no reason to include generated coverage or environment files. Repeat a complete candidate-set review immediately before staging; do not print any matching values.
+
+## Required approvals and production adoption
+
+Before the next publication step, obtain separate approval for: (1) narrowly scoped read-only hosted workflow inventory, if that access is required; (2) fixing test cleanup and adding the validation branch to the local quality trigger; and (3) creating the local validation commit, publishing the dedicated branch, and allowing GitHub Actions to run. These are separate from production deployment approval. No production configuration or scheduler migration is authorized.
+
+Production adoption remains dependent on verification of existing AI News log ownership/modes, operational state ownership/modes, VM `flock`, stable shared lock identity, existing cron invocation compatibility, and explicit stable state path for versioned releases.
+
+## Acceptance criteria
+
+- Hosted workflow inventory has been reviewed read-only and no publication side effect remains unexplained.
+- Every spawned Linux test process is cleaned up on success, assertion failure, timeout, and interruption.
+- The exact validation branch invokes only the quality workflow; deployment remains impossible and the daily send workflow is not triggered by its push.
+- The Ubuntu matrix runs Python 3.12 and 3.14 and executes all 36 Linux infrastructure tests with zero capability skips.
+- The complete suite passes with the expected regression count and coverage evidence; no production secret is available to quality jobs.
+- No production VM, application, scheduler, Telegram, email, or Gold API operation occurs.
+
+Until these criteria pass, Phase 1.16.6C is locally implemented but Linux runtime verification is pending, and Phase 1.16.6D must not begin.
+
+## Approved corrections and hosted GitHub inspection
+
+The approved local corrections are now in the working tree. `tests/test_application_runners.py` starts asynchronous children in dedicated sessions, tracks them through a pytest fixture, and terminates/reaps the owned process group on early failure; timeout paths also clean up before re-raising with captured diagnostics. The descriptor-inheritance test explicitly cleans the remaining child after checking lock behavior. No production runner code changed. The 36 parametrized cases remain 36; the Windows run skips all 36 because Linux Bash/`flock` are unavailable.
+
+The local quality workflow now includes only `validation/linux-runner-infrastructure` in addition to its existing `main`, `develop`, and pull-request triggers. It checks Bash syntax, LF endings and the intended tracked mode (`100644`, since scripts are invoked with Bash); it fails before pytest if Ubuntu, Bash, or `flock` is missing. The runtime test step reports skips. No ShellCheck installation or action was added. Deployment remains literal-false and main-only.
+
+A read-only public GitHub API inspection confirmed default branch `main`, remote main SHA `8b55e374ce2152cc00da133b9fc941b83b35f1bd`, only the `main` branch, no existing proposed validation branch, and no open pull requests at inspection time. Hosted workflows are:
+
+| Workflow | Hosted state | Event scope and observed capability |
+| --- | --- | --- |
+| Code Quality | Active | Push to `main` and `develop`, plus pull requests. Hosted version references production-named secret variables in its quality workflow; the secrets' values were not accessed. The proposed validation commit replaces this definition with synthetic values and the exact validation branch filter. |
+| Deploy to Oracle VM | Active | Push to `main` only; uses an SSH deployment action and deployment secret names. Recent five run records were completed successfully on `main`; logs/artifacts were not accessed. A validation-branch push does not match the hosted `main` filter. |
+| AI Daily Digest | Disabled due to inactivity | Scheduled and manual dispatch definition; references AI/Telegram secret names and invokes AI News. Recent scheduled run metadata shows successful completions. No manual run was started. |
+
+The three hosted definitions contain no `workflow_run`, `repository_dispatch`, or `pull_request_target` event. The deploy trigger is branch-restricted to `main`, and the daily workflow is currently inactive. The validation snapshot's workflow is the one that would handle its push; that local definition has no production secret references and the deploy job is false. This workflow-level review did not reveal a path from the proposed branch push to production deployment or delivery.
+
+Read-only API access could not establish GitHub Actions repository policies, default workflow permissions, branch protection details, or repository webhooks. The repository owner subsequently reviewed screenshots and confirmed there are no repository webhooks, Actions is enabled with all actions/reusable workflows allowed, default workflow permissions are read-only for contents/packages, external contributors require approval, Actions cannot create and approve PRs, there are no classic branch protection rules or installed GitHub Apps, and action SHA pinning is not mandatory. Log/artifact retention is 90 days. Previous API inspection found no rulesets or deployment environments. Separately, the repository owner confirmed deployment to the Oracle VM happens exclusively through GitHub Actions and no separate external deployment service is configured. The outstanding concern about an independent external deployment integration is therefore closed. Unrelated external integrations outside the repository's deployment path are not exhaustively ruled out. No secrets were retrieved, and no hosted state was modified or triggered.
+
+### Current validation evidence
+
+Ruff, Black, and strict MyPy pass. Personal Finance tests pass (338). The full suite passes 457 tests and skips all 36 Linux-only runner tests on Windows. Overall coverage is 90% with those cases skipped; Personal Finance remains 100%. This is not Linux runtime evidence. The tracked `.coverage` file was not changed; coverage output used temporary paths.
+
+The four existing local checkpoints remain intact. The local working tree is not staged. The proposed publication branch is still `validation/linux-runner-infrastructure`; the proposed commit remains `test(ci): validate Linux application runners`. No local/remote branch, commit, publication, pull request, or workflow run was created.
+
+## Exact proposed publication file set
+
+After separately approved test execution and publication, the working-tree paths currently in scope are exactly:
+
+- `.github/workflows/deploy.yml` (deleted workflow)
+- `.github/workflows/quality.yml`
+- `.github/ci/sitecustomize.py`
+- `docs/ARCHITECTURE.md`
+- `docs/DECISIONS.md`
+- `docs/PROJECT_STATUS.md`
+- `docs/ROADMAP.md`
+- `docs/modules/AI_NEWS.md`
+- `docs/modules/COMMODITY_MARKET_DATA_API.md`
+- `docs/modules/PERSONAL_FINANCE.md`
+- `docs/modules/PERSONAL_FINANCE_RELEASE_READINESS.md`
+- `docs/deployment/APPLICATION_RUNNERS_AND_OPERATIONAL_LOCKING.md`
+- `docs/deployment/DEPLOYMENT_AND_SCHEDULER_AUDIT.md`
+- `docs/deployment/DEPLOYMENT_INFRASTRUCTURE_DESIGN.md`
+- `docs/deployment/GOLD_API_PRODUCTION_ASSESSMENT.md`
+- `docs/deployment/LINUX_INFRASTRUCTURE_VERIFICATION_PLAN.md`
+- `docs/deployment/ORACLE_VM_ENVIRONMENT_AUDIT.md`
+- `docs/deployment/PERSONAL_FINANCE_CONFIGURATION_READINESS.md`
+- `docs/deployment/PERSONAL_FINANCE_PREPARATION.env.example`
+- `docs/deployment/QUALITY_CI_AND_DEPLOYMENT_GATING.md`
+- `docs/deployment/TELEGRAM_DESTINATION_VERIFICATION.md`
+- `scripts/run.sh`
+- `scripts/run_personal_finance.sh`
+- `scripts/runner_common.sh`
+- `tests/test_application_runners.py`
+
+The four existing local checkpoint commits remain untouched and would be ancestors of the validation commit. Exclude `.coverage` (tracked and unchanged), actual `.env`, `.venv`, caches, generated reports, temporary files, and any unrelated path. Recompute this list from status immediately before any later staging; do not assume it remains unchanged.
+
+## Hosted repository settings and publication decision
+
+At inspection time the repository exposed only branch `main`; the proposed validation branch and `develop` were absent, and there were no open pull requests. The remote default branch SHA matched the local `origin/main` reference. Public metadata returned no rulesets and no environments. Branch protection, Actions permissions/default token policy, and webhook inventory endpoints required authentication (401); app installation metadata was unavailable. No secrets or logs were requested.
+
+**Validation-branch publication safety: acceptable for the reviewed workflow path, subject to separate explicit publication approval.** The validation push runs the changed secret-free quality workflow, does not match the active hosted deploy's `main` filter, and does not trigger the inactive daily workflow. The owner confirmed no repository webhooks and no separate external deployment service. The active legacy deployment path remains a risk for a future push to `main`; it is not retired until the approved migration is applied and verified. This safety review does not authorize publication, merge, deployment, or activation.
+
+## Repository administrator verification (screenshots reviewed by owner)
+
+The repository administrator manually verified the following settings. Screenshots were not added to the public repository:
+
+- No repository webhooks are configured.
+- GitHub Actions is enabled; all actions and reusable workflows are allowed.
+- Mandatory full-length action SHA pinning is not enabled.
+- Workflow log/artifact retention is 90 days.
+- Approval is required for all external contributors.
+- Default workflow token permissions are read-only for repository contents and packages.
+- GitHub Actions cannot create and approve pull requests.
+- No classic branch protection rules are shown.
+- No GitHub Apps are installed.
+
+Previous read-only public API inspection separately confirmed no rulesets or deployment environments were listed, the active hosted deployment workflow is restricted to pushes to `main`, and AI Daily Digest is disabled due to inactivity. The proposed validation branch was absent at that inspection. Repository settings and administrator screenshots do not rule out separately configured external integrations outside GitHub; that residual risk remains documented.
+
+The repository owner also explicitly confirmed that production VM deployment occurs exclusively through GitHub Actions and no separate external deployment service exists. This closes the previously outstanding concern about an independent external deployment route. The limited audit does not inventory unrelated external integrations that cannot deploy code.
+
+Future security improvements are recorded for later approval: pin GitHub Actions to independently verified immutable SHAs, require action SHA pinning, protect `main`, require quality checks, and add deployment approval controls. None is implemented in this phase. The quality workflow remains deployment-inactive.
+
+## Publication checkpoint plan
+
+The approved local validation branch is `validation/linux-runner-infrastructure`, based on the current `main` commit. The proposed commit message is `test(ci): validate Linux application runners`. The next publication command, requiring separate approval, is:
+
+```powershell
+git push -u origin validation/linux-runner-infrastructure
+```
+
+It has not been run. Before publication, recheck remote branch existence and hosted workflow definitions. The expected branch workflow runs static quality, Python 3.12/3.14 full regression tests, Linux runner tests, and coverage; deployment remains disabled. Acceptance still requires 493 passing tests per runtime, all 36 Linux infrastructure tests executed, and zero capability-related skips. Linux runtime verification is not complete.

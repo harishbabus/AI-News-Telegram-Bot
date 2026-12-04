@@ -132,3 +132,12 @@ Phase 1.4 implemented the synchronous [Gold API adapter](../../personal_finance/
 Establish typical upstream latency and quote timestamp skew, maximum acceptable quote age and skew, weekend and holiday behavior, the production interpreter version, and scheduler settings before production rollout. Retry policy and explicit onward redistribution terms remain open. Treat provider error body formats as unspecified and verify further only if a real integration need warrants it.
 
 The next proposed implementation is a formatter for an already validated `GoldSilverRatio`. Scheduling, freshness policy, orchestration, Telegram delivery, caching, and retries require their own approved scope.
+
+
+## Phase 1.16.3 initial production assessment
+
+Current official provider documentation reviewed on 2026-12-04 continues to describe the live `/price/{symbol}` endpoint, USD default, XAU/XAG support, spot price per troy ounce, UTC `updatedAt` as the time the provider last fetched a price from its data source, and a 30-second update/cache cadence. The current terms say commercial use is permitted but do not expressly settle onward redistribution to a private Telegram group; clarification remains required. Terms disclaim accuracy and uninterrupted/timely availability.
+
+Three limited paired observations (two local, one from the existing VM venv) returned valid gold and silver responses. All observed pairs had one second of timestamp skew, with common-reference ages from about 14.3 to 31.0 seconds. The sample is weekday-only and too small to set production freshness limits. The VM pair verified point-in-time direct HTTPS/TLS with Requests environment overrides disabled. Weekend/holiday, closing, reopening, longer-run delay, and schema stability remain unverified. See the [Gold API production assessment](../deployment/GOLD_API_PRODUCTION_ASSESSMENT.md).
+
+No adapter or threshold configuration changed. All three production threshold variables remain pending evidence and project-owner approval.

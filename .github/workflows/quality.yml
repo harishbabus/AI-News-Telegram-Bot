@@ -1,46 +1,147 @@
-name: Code Quality
+name: Quality and Deployment Gate
 
 on:
   push:
     branches:
       - main
       - develop
+      - validation/linux-runner-infrastructure
   pull_request:
 
-jobs:
-  quality:
-    runs-on: ubuntu-latest
+permissions:
+  contents: read
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' || github.ref != 'refs/heads/main' }}
+
+jobs:
+  static_quality:
+    name: Static quality (Python 3.14)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
-      - name: Checkout Repository
+      - name: Check out source
         uses: actions/checkout@v4
 
-      - name: Setup Python
+      - name: Set up Python 3.14
         uses: actions/setup-python@v5
         with:
           python-version: "3.14"
 
-      - name: Install Dependencies
-        run: |
-          python -m pip install --upgrade pip
-          pip install -r requirements.txt
-          pip install -r requirements-dev.txt
+      - name: Install declared dependencies
+        run: python -m pip install -r requirements.txt -r requirements-dev.txt
 
       - name: Run Ruff
-        run: ruff check .
+        run: python -m ruff check .
 
-      - name: Check Formatting
-        run: black . --check
+      - name: Check Black formatting
+        run: python -m black --check .
 
-      - name: Run MyPy
-        run: mypy .
+      - name: Run strict MyPy
+        run: python -m mypy .
 
-      - name: Run tests
-        env:
-          BOT_TOKEN: ${{ secrets.BOT_TOKEN }}
-          CHAT_ID: ${{ secrets.CHAT_ID }}
-          AI_PROVIDER: ${{ secrets.AI_PROVIDER }}
-          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
-          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+      - name: Validate runner shell syntax and source files
         run: |
-          pytest --cov=. --cov-report=term-missing
+          bash -n scripts/run.sh scripts/run_personal_finance.sh scripts/runner_common.sh
+          python - <<'PY'
+          from pathlib import Path
+          import subprocess
+
+          paths = (
+              Path("scripts/run.sh"),
+              Path("scripts/run_personal_finance.sh"),
+              Path("scripts/runner_common.sh"),
+          )
+          for path in paths:
+              content = path.read_bytes()
+              if b"\r\n" in content or not content.endswith(b"\n"):
+                  raise SystemExit(f"{path}: expected LF line endings and final newline")
+              entries = subprocess.check_output(
+                  ["git", "ls-files", "--stage", "--", str(path)], text=True
+              ).splitlines()
+              if len(entries) != 1:
+                  raise SystemExit(f"{path}: expected exactly one tracked script")
+              mode = entries[0].split()[0]
+              if mode != "100644":
+                  raise SystemExit(f"{path}: expected mode 100644 (invoked via bash)")
+          PY
+
+  runtime_tests:
+    name: Regression tests (Python ${{ matrix.python-version }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version:
+          - "3.12"
+          - "3.14"
+    env:
+      BOT_TOKEN: synthetic-ci-bot-token
+      CHAT_ID: "-100000001"
+      PERSONAL_FINANCE_CHAT_ID: "-100000002"
+      AI_PROVIDER: gemini
+      GEMINI_API_KEY: synthetic-ci-gemini-key
+      OPENAI_API_KEY: synthetic-ci-openai-key
+      EMAIL_ENABLED: "false"
+      FINANCE_GOLD_SILVER_RATIO_ENABLED: "true"
+      FINANCE_GOLD_SILVER_MAX_QUOTE_AGE_SECONDS: "60"
+      FINANCE_GOLD_SILVER_MAX_TIMESTAMP_SKEW_SECONDS: "10"
+      FINANCE_GOLD_SILVER_MAX_FUTURE_TOLERANCE_SECONDS: "5"
+      PYTHON_DOTENV_DISABLED: "1"
+      PYTHONDONTWRITEBYTECODE: "1"
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Set up Python ${{ matrix.python-version }}
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+
+      - name: Report interpreter version
+        run: python --version
+
+      - name: Install declared dependencies
+        run: python -m pip install -r requirements.txt -r requirements-dev.txt
+
+      - name: Check dependency consistency
+        run: python -m pip check
+
+      - name: Require Linux runner test capabilities
+        run: |
+          python - <<'PY'
+          import shutil
+          import sys
+
+          if sys.platform != "linux":
+              raise SystemExit("runner infrastructure validation requires Linux")
+          for executable in ("bash", "flock"):
+              if shutil.which(executable) is None:
+                  raise SystemExit(f"required runner test capability missing: {executable}")
+          PY
+
+      - name: Run full regression suite with network blocked
+        env:
+          PYTHONPATH: ${{ github.workspace }}/.github/ci
+          COVERAGE_FILE: ${{ runner.temp }}/.coverage-${{ matrix.python-version }}
+        run: |
+          python -m pytest --cov=. --cov-report=term-missing -rs
+
+  deploy:
+    name: Production deployment (intentionally inactive)
+    needs:
+      - static_quality
+      - runtime_tests
+    if: ${{ false && github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.static_quality.result == 'success' && needs.runtime_tests.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    concurrency:
+      group: production-deployment
+      cancel-in-progress: false
+    env:
+      DEPLOY_TARGET_SHA: ${{ github.sha }}
+    steps:
+      - name: Confirm deployment remains disabled
+        run: echo "Production deployment is intentionally inactive pending Phase 1.16.7 and separate approval."

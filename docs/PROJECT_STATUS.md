@@ -8,7 +8,7 @@ Current project name is `AI-News-Telegram-Bot`.
 
 GitHub repository [harishbabus/AI-News-Telegram-Bot](https://github.com/harishbabus/AI-News-Telegram-Bot).
 
-Phases 1.1 through 1.5 landed in local checkpoint `e8a3c14` on `main`. Phases 1.6 through 1.9 landed in the second checkpoint `1ed5324`. Phases 1.10 through 1.12 landed in the third checkpoint `a7bcbd0`. Phases 1.13 through 1.15 completed the Personal Finance application service, independent entry point, and release verification; Git Checkpoint 4 packages those changes.
+Phases 1.1 through 1.5 landed in local checkpoint `e8a3c14` on `main`. Phases 1.6 through 1.9 landed in the second checkpoint `1ed5324`. Phases 1.10 through 1.12 landed in the third checkpoint `a7bcbd0`. Phases 1.13 through 1.15 completed the Personal Finance application service, independent entry point, and release verification; Git Checkpoint 4 packages those changes. Phase 1.16.1 completed a read-only Oracle VM environment/runtime audit. Phase 1.16.2 is next.
 
 ## Verified functionality and completed work
 
@@ -279,4 +279,86 @@ The detailed requirements matrix, integration acceptance outcomes, security revi
 
 ## Pending and next step
 
-Phase 1.15 review is complete. **Git Checkpoint 4 is the current local checkpoint milestone.** Phase 1.16 — Production Deployment Preparation — is next. Phase 1.17 — Cron Scheduling and Production Verification — remains pending explicit approval and verification. The application is ready for deployment preparation but not verified or approved for live production activation. Production freshness thresholds, representative provider behavior, redistribution terms, actual Telegram destination identity and bot permissions, proxy requirements, VM Python/dependencies, dotenv deployment, active schedules and overlap, Finance cron, exit-code handling, controlled live execution, and rollback remain unresolved. No deployment or schedule changes were made.
+Phase 1.15 review is complete. **Git Checkpoint 4 is the current local checkpoint milestone.** Phase 1.16 — Production Deployment Preparation — is underway. Phase 1.17 — Cron Scheduling and Production Verification — remains pending explicit approval and verification. The application is ready for deployment preparation but not verified or approved for live production activation. Production freshness thresholds, representative provider behavior, redistribution terms, actual Telegram destination identity and bot permissions, proxy requirements, VM Python/dependencies, dotenv deployment, active schedules and overlap, Finance cron, exit-code handling, controlled live execution, and rollback remain unresolved. No deployment or schedule changes were made.
+
+
+## Phase 1.16.1 Oracle VM environment audit
+
+The operator-authorized read-only SSH identity check succeeded. The VM runs Ubuntu 24.04.5 LTS on x86_64 with 2 CPUs and Python 3.12.3 in the existing application venv. All inspected runtime dependency versions match the repository pins and `pip check` passed. The system timezone is UTC with NTP synchronization reported active. The deployed repository is clean on `main` at `8b55e374ce2152cc00da133b9fc941b83b35f1bd`, an ancestor of local Checkpoint 4; no fetch was performed. See the sanitized [Oracle VM audit](deployment/ORACLE_VM_ENVIRONMENT_AUDIT.md).
+
+Confirmed activation blockers include the deployed root `.env` permission mode `0664` (world-readable and group-writable) and the fact Checkpoint 4 is not deployed. Cron is active with the existing AI News job; schedule ownership and potential GitHub Actions overlap are deferred to Phase 1.16.2. No VM state was changed, no configuration values or log contents were read, and no application or external API was run. Production activation remains unapproved.
+
+**Next:** Phase 1.16.2 — Existing Deployment and Scheduler Audit. Production configuration permission correction, code deployment, schedule changes, and live verification require separate approval.
+
+
+## Phase 1.16.2 deployment and scheduler audit
+
+A read-only review found local and deployed hashes for the deployment runner, cron runner, and cron template match. VM cron is configured daily at 00:30 UTC (06:00 IST). GitHub Actions also defines an AI News schedule at the same UTC time and manual dispatch; GitHub-side enablement and execution history were not verified. The push-to-main deployment workflow is independent of quality CI and resets the deployed checkout in place before dependency installation, with no rollback or deployment lock. The complete findings and compatibility matrix are in the [deployment and scheduler audit](deployment/DEPLOYMENT_AND_SCHEDULER_AUDIT.md).
+
+The previously observed root dotenv mode `0664` remains an activation blocker; no configuration values or production state were changed. Proxy compatibility, scheduler ownership, overlap controls, Finance exit-code observability, and rollback remain open. Phase 1.16.3 - Gold API Production Suitability and Freshness Assessment is next. Production activation remains unapproved.
+
+
+## Phase 1.16.3 initial Gold API assessment
+
+Current official API documentation and terms were reviewed, and three conservative paired quote observations were completed (two local pairs and one pair from the existing VM venv). The API contract remained compatible; all six requests returned valid HTTP 200 responses. Observed common-reference quote ages ranged from about 14.3 to 31.0 seconds and timestamp skew was one second in each pair. The VM pair verified point-in-time direct HTTPS/TLS with Requests environment overrides disabled. The small Friday sample is insufficient for production thresholds; weekend/holiday, closing, reopening, and the proposed 07:05 IST time remain unobserved. Redistribution to a private Telegram group is not expressly addressed by the reviewed terms. See [Gold API production assessment](deployment/GOLD_API_PRODUCTION_ASSESSMENT.md). Phase 1.16.3 is partially complete; thresholds and production activation remain unapproved.
+
+
+## Phase 1.16.4 Telegram channel verification
+
+Read-only Telegram Bot API verification confirmed the bot identity, the AI News channel, and the owner-supplied replacement Finance channel as distinct destinations. The bot is an administrator with `can_post_messages=true` in both. An earlier supplied Finance identifier returned HTTP 403; the replacement resolved successfully. The shared transport forwards channel identifiers without code changes. No send method was called, so actual message delivery remains unverified. The Finance identifier has not been added to production configuration, and the existing dotenv permission blocker remains. See [Telegram destination verification](deployment/TELEGRAM_DESTINATION_VERIFICATION.md). Production activation remains unapproved.
+
+
+## Phase 1.16.5 Personal Finance configuration readiness
+
+Phase 1.16.5A is complete. Following explicit approval and verification that the regular repository-root dotenv file is owned by the same account used for application, cron, and deployment, its mode was changed from `0664` to `0600`. Owner, group, size, and modification timestamp were unchanged in post-change metadata; the application account retained read/write access. No dotenv values were read. The VM lacks `getfacl`, so extended ACL entries could not be checked. The prior permission mode created a potential exposure risk, not evidence of compromise; no credentials were rotated.
+
+Phase 1.16.5B is complete. A sanitized preparation overlay template explicitly disables Finance and leaves all production freshness thresholds unset. An isolated synthetic dotenv file was actually loaded through the entry point's initializer; process values took precedence, missing required settings failed safely, and both disabled and enabled synthetic configurations were validated. No AI provider credentials were needed and no network access was allowed. `.gitignore` excludes `.env`, and Git metadata shows no tracked `.env`.
+
+Phase 1.16.5C — final production Finance configuration — remains pending. The Finance destination has not been added to production; feature enablement and thresholds remain unset/unapproved. Phase 1.16.3A is complete, while representative observations (1.16.3B) and threshold/redistribution decisions (1.16.3C) remain pending. Production activation remains unapproved. See the [configuration readiness assessment](deployment/PERSONAL_FINANCE_CONFIGURATION_READINESS.md).
+
+**Next:** Phase 1.16.6 — Deployment Infrastructure and Exit-Code Handling. No production Finance configuration, application execution, schedule, message delivery, or code deployment occurred in Phase 1.16.5.
+
+
+## Phase 1.16.6A deployment architecture design
+
+The design-only review inspected the current Actions workflows, deployment and cron scripts, both application entry points, dependencies, logging, and prior VM/configuration audits. It confirms that quality and push deployment are independent; deployment resets the live checkout to moving `origin/main`, reuses and mutates the active venv, and has no rollback or lock. VM cron and the Actions digest both define the same AI News time, while workflow enablement/history remains unverified. No workflow, shell, Python, dependency, dotenv, permission, or scheduler change was made.
+
+The proposed target is a Python 3.12/3.14 regression matrix with one lint/type job; a same-workflow, main-only deploy job gated on every required check; exact validated commit SHA; versioned releases with external shared configuration/logs/lock; manifest-aware environments; one advisory operational lock; separate application runners with exact exit-code preservation; and one authoritative scheduler. VM cron is the recommended scheduler owner, subject to approval. These are proposals, not approved decisions or tested recovery guarantees.
+
+The detailed option comparisons, runner/lock contracts, rollback design, infrastructure test plan, implementation phases, and owner decisions are in [Deployment Infrastructure Design](deployment/DEPLOYMENT_INFRASTRUCTURE_DESIGN.md). Phase 1.16.6A is complete; its deployment architecture was adopted as the target in Phase 1.16.6B. Phase 1.16.5C, Phase 1.16.3B/C, and production activation remain pending.
+
+
+## Phase 1.16.6B quality CI and deployment gating
+
+The local quality workflow now runs Ruff, Black, and strict MyPy once on Python 3.14, and the full regression suite with coverage on Python 3.12 and 3.14 (`fail-fast: false`). Tests receive synthetic AI News and Finance values, dotenv loading is disabled, and a Python-level DNS/socket guard is active during pytest. Quality jobs contain no production secret references. The matrix has not run on GitHub; local Python 3.12 is unavailable.
+
+The local deployment workflow has a disabled gate requiring static and both runtime test jobs, restricted to a trusted push on `main`, and carries the event SHA as the future target. Its condition includes literal `false`; its only step is a non-mutating disabled notice. The separate legacy push deployment workflow was removed from the local target. Hosted GitHub state was not changed; no workflow was triggered and no deployment occurred. The AI Daily Digest workflow remains unchanged pending controlled scheduler migration.
+
+Local validation passed: Ruff, Black, strict MyPy, `pip check`, 338 Personal Finance tests, and 457 total tests including all 85 original AI News cases. Overall statement coverage is 97%; Personal Finance coverage is 100%. The tracked `.coverage` file is unchanged. No new dependencies or coverage thresholds were added. `actionlint` and PyYAML were unavailable, so workflow validation was static/structural rather than parser or GitHub execution verification. See [Quality CI and Deployment Gating](deployment/QUALITY_CI_AND_DEPLOYMENT_GATING.md).
+
+Phase 1.16.6B is complete locally. **Next:** Phase 1.16.6C — Shared Operational Lock and Independent Application Runners — requires approval. Exit-code, lock wait, versioned release, environment matching, rollback, and scheduler ownership decisions are recorded for later implementation; none of those scripts or production controls changed here. Phase 1.16.5C, Gold API follow-ups, controlled delivery, and production activation remain pending.
+
+
+## Phase 1.16.6C shared lock and independent runners
+
+The local repository now includes `scripts/runner_common.sh`, an updated AI News `scripts/run.sh`, and a new `scripts/run_personal_finance.sh`. Both invoke their existing Python entry point with an explicit venv interpreter, establish the selected app root, use the same stable `operations.lock`, append separate application output, and write separate sanitized UTC runner events. New files are private under umask `077`; unsafe existing lock/log files fail preflight without automatic permission changes. Exit 75 means lock contention, 78 means runner preflight failure, and Python application status is preserved unchanged. There are no retries.
+
+Linux-only infrastructure tests were added for status propagation, paths with spaces, append logs, permissions, lock contention/serialization, descriptor lifetime, and signal forwarding. This Windows host has no WSL or Bash/flock, so those tests could not execute locally and are pending the Ubuntu Actions matrix. ShellCheck is also unavailable. No production VM, cron, dotenv, deployment script, application code, or hosted workflow was modified. Existing production log modes and the actual lock path still require verification before using the new runner there. See [runner and locking design](deployment/APPLICATION_RUNNERS_AND_OPERATIONAL_LOCKING.md).
+
+Local validation passed Ruff, Black, strict MyPy, `pip check`, 457 tests, and 338 Personal Finance tests. The 36 Linux runner cases were skipped on Windows. Repository-wide Python statement coverage is 91% with the skipped test module counted; application source remains 93% and Personal Finance remains 100%. The tracked coverage database is unchanged.
+
+Phase 1.16.6C implementation is locally complete subject to Linux CI evidence. **Next:** Phase 1.16.6D — Controlled Deployment and Recovery. Versioned releases, deployment lock integration, rollback, scheduler migration, final Finance configuration, provider follow-up decisions, and production activation remain pending.
+
+## Phase 1.16.6C-V Linux verification preparation
+
+The local host has no Linux/WSL, Bash, or `flock` environment; the 36 Linux runner cases remain unexecuted. Preparation review found no confirmed runner implementation defect, but identified a test cleanup risk: the SIGTERM test's synthetic child may remain alive if its readiness assertion fails, and several concurrency cases do not unconditionally reap subprocesses on early failure. Harden process cleanup before publication. The quality workflow also needs an explicit validation-branch push filter; its current local filters are `main` and `develop` plus pull requests.
+
+Local workflow review shows a literal-false deployment gate and synthetic, secret-free quality jobs. However, hosted GitHub workflows are unverified: the local daily send workflow remains scheduled/manual, and deleting the local legacy deploy workflow does not prove its hosted counterpart is gone. A read-only hosted workflow inventory and separate approval for local fixes, commit, branch publication, and workflow execution are required. No remote access, staging, commit, push, or workflow run occurred. See [Linux infrastructure verification plan](deployment/LINUX_INFRASTRUCTURE_VERIFICATION_PLAN.md).
+
+Phase 1.16.6C-V is preparation only; Linux runtime verification remains pending. Phase 1.16.6D must not begin until the Ubuntu validation passes and separate approval is given. Phase 1.16.5C, Gold API follow-ups, production scheduler migration, and activation also remain pending.
+
+## Phase 1.16.6C-V pre-publication corrections
+
+Approved local test cleanup and the exact quality-workflow validation-branch trigger are implemented. Ruff, Black, strict MyPy, 338 Personal Finance tests, and 457 total tests pass; the 36 Linux-only runner tests skip on Windows. They remain pending Ubuntu execution. No production runner code changed.
+
+Read-only GitHub API inspection found the hosted legacy deployment workflow active and restricted to `main`; hosted AI Daily Digest is disabled due to inactivity. The proposed validation branch is absent. The quality workflow at the validation snapshot uses synthetic configuration, while the current hosted quality definition contains production-named secret references. Branch protection, Actions policy settings, webhooks, and integrations could not be inspected without administrative access. Publication is not fully cleared pending a read-only admin review of these items. No branch, commit, publication, or workflow run was made. See [Linux infrastructure verification plan](deployment/LINUX_INFRASTRUCTURE_VERIFICATION_PLAN.md).

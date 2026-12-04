@@ -1,19 +1,14 @@
-#!/bin/bash
-set -e
+#!/usr/bin/env bash
 
-PROJECT_DIR="/home/ubuntu/projects/AI-News-Telegram-Bot"
-LOG_FILE="$PROJECT_DIR/logs/cron.log"
+SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -L)" || {
+    printf '%s\n' 'runner preflight failure category=runner_location' >&2
+    exit 78
+}
 
-mkdir -p "$PROJECT_DIR/logs"
+# shellcheck source=scripts/runner_common.sh
+source "$SCRIPT_DIR/runner_common.sh" || {
+    printf '%s\n' 'runner preflight failure category=runner_helper' >&2
+    exit 78
+}
 
-exec >> "$LOG_FILE" 2>&1
-
-echo "===== Started $(date) ====="
-
-cd "$PROJECT_DIR"
-
-source .venv/bin/activate
-
-python3 -m app.main
-
-echo "===== Finished $(date) ====="
+runner_main "ai_news" "app.main" "cron.log" "runner-ai-news.log"

@@ -52,6 +52,36 @@ Approved entries capture project direction. Proposed entries require verificatio
 
 **Consequences:** Missing dotenv files are harmless when environment configuration is complete. Finance thresholds remain explicit. Exit code 3 identifies degraded data despite accepted delivery. Production credentials, destination access, scheduler behavior, and VM Python version still require verification.
 
+## ADR-034: Quality CI and inactive deployment gate
+
+**Status:** Approved in Phase 1.16.6B.
+
+**Decision:** Use one workflow with static checks once and full Python 3.12/3.14 runtime tests using synthetic configuration and no production credentials. A future deployment job requires every quality job, a trusted push to `main`, and the exact event SHA, with stale targets rejected. Keep the job hard-disabled until deployment implementation, Phase 1.16.7 review, and separate approval.
+
+**Rationale:** Ensure a commit is tested before any future deployment and make this phase incapable of deploying.
+
+**Consequences:** The local legacy deploy workflow is removed, but hosted GitHub state is unchanged until an approved push. Exact-SHA validation is not implemented by the VM script yet.
+
+## ADR-035: Deployment operations target contracts
+
+**Status:** Approved target architecture; release/deployment portions remain deferred.
+
+**Decision:** Use versioned release directories, a stable active pointer, dependency environments matched to releases, external shared configuration/log/lock state, and one shared advisory lock. Candidate lock waits are 60 seconds for applications and 600 seconds for deployment. Runner-only statuses are 75 for lock contention and 78 for preflight failure; preserve Finance statuses 0 through 4. VM cron is the target production scheduler, with duplicate Actions delivery removed only through controlled migration. Do not automatically retry applications, especially Finance status 3.
+
+**Rationale:** Improve rollback and prevent simultaneous application/deployment mutations while retaining the existing VM and modular monolith.
+
+**Consequences:** Workflow-related decisions were implemented locally in Phase 1.16.6B. The shared runner lock and application runners were implemented locally in Phase 1.16.6C; release management, rollback, and scheduler migration remain deferred.
+
+## ADR-036: Shared operational lock and application runners
+
+**Status:** Approved and implemented locally in Phase 1.16.6C; Linux execution verification pending.
+
+**Decision:** Keep `scripts/run.sh` as the AI News runner and add `scripts/run_personal_finance.sh`, both using a small shared Bash helper and one Linux exclusive `flock`. Resolve the application root from the runner path unless explicitly supplied. Use an external sibling state directory by default, named `operations.lock` for both applications, a 60-second acquisition wait, runner codes 75 (contention) and 78 (preflight failure), and preserve application exit codes. Append app output to separate logs and sanitized UTC lifecycle records to separate runner logs. Create new operational paths with `umask 077`; reject unsafe existing owned paths rather than changing permissions.
+
+**Rationale:** The two scheduled applications and future deployment must not overlap, and callers need an explicit interpreter, stable working directory, independent log, and observable process result.
+
+**Consequences:** Existing checkout and cron invocation remain supported. A future release deployment must keep `APP_ROOT`'s stable logical path or set one shared `APP_STATE_DIR`, `APP_LOG_DIR`, and release-specific `APP_PYTHON`. Direct Python execution bypasses the lock. Linux locking, signal, and file descriptor behavior still requires Ubuntu CI execution. Production adoption also requires checking existing log modes and state-path ownership; runners do not chmod existing files.
+
 ## Phase 1.15 integration review record
 
 Phase 1.15 added no new runtime architecture decision. The cumulative Finance execution path and AI News regressions were verified with synthetic configuration, deterministic quote data, mocked HTTP, and blocked DNS/socket connections. The reviewed implementation remains the composition and boundary design recorded in ADR-026 through ADR-033.
