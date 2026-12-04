@@ -1,5 +1,107 @@
 # Application Architecture
 
+## Verified current architecture
+
+AI News is a one-shot Python application. The composition root is `app/main.py` and its command is `python -m app.main`. With email enabled it produces a broader SMTP briefing from the same fetch and curation pass that supplies the AI-only Telegram digest. The [AI News module guide](modules/AI_NEWS.md) documents runtime details and [project status](PROJECT_STATUS.md) tracks the validation baseline.
+
+| Path | Responsibility and dependencies |
+| --- | --- |
+| `app/` | Entry point orchestrates fetching, selection, verification, model generation, and delivery. Settings load dotenv and validate at import. Config exposes compatibility constants. |
+| `common/` | Shared article dataclass, title deduplication, constants, and standard logging. |
+| `news/` | RSS registries, feedparser collection, Telegram HTML formatting and splitting. |
+| `services/` | Editorial scoring, publisher verification via HTTP, summarization, and deterministic fallback rendering. |
+| `prompts/` | Article-based prompt construction for Telegram and the broader briefing. |
+| `providers/` | AIProvider contract, factory, and Gemini and OpenAI SDK adapters. |
+| `personal_finance/commodities/` | Commodity models, synchronous provider contract, Gold API adapter, and a pure plain-text report formatter. The package imports independently of AI News and application settings. |
+| `telegram/`, `mailer/` | Telegram HTTP and email SMTP delivery. The mailer also renders the briefing HTML. |
+| `tests/` | Pytest tests and shared article, feed, and provider fixtures. Mocks replace external dependencies in unit tests. |
+| `scripts/`, `.github/workflows/` | VM runner, cron definition, SSH deployment, scheduled Actions run, and automated quality checks. |
+| `docs/` | Engineering context, operational guides, and module documentation. |
+| Root dependency files and `pyproject.toml` | Pinned runtime and dev dependencies, Ruff and strict mypy configuration. Black uses its defaults. |
+
+### Components
+
+```mermaid
+flowchart LR
+    Job[VM cron or GitHub Actions] --> Main[app.main]
+    Main --> RSS[RSS fetch and deduplication]
+    Main --> Curate[Editorial scoring and verification]
+    Main --> Factory[ProviderFactory]
+    Factory --> Provider[Gemini or OpenAI adapter]
+    Main --> Services[Summary and briefing services]
+    Services --> Provider
+    Services --> Prompts[Prompt builders and fallbacks]
+    Main --> TG[Telegram formatter and HTTP sender]
+    Main --> Mail[Optional HTML formatter and SMTP sender]
+    Main --> Settings[Environment settings]
+    TG --> Settings
+    Provider --> Settings
+```
+
+### Execution sequence
+
+```mermaid
+sequenceDiagram
+    participant Job as Scheduler
+    participant App as app.main
+    participant Factory as ProviderFactory
+    participant News as RSS and curation
+    participant LLM as Summary services and selected provider
+    participant TG as Telegram
+    participant Mail as SMTP
+    Job->>App: Start Python process and validate settings during import
+    App->>Factory: Resolve configured AIProvider
+    Factory-->>App: Provider instance
+    alt Email enabled
+        App->>News: Fetch broad feeds and deduplicate
+    else Telegram only
+        App->>News: Fetch AI feeds and deduplicate
+    end
+    News->>News: Preselect, verify publisher pages, and rank
+    News-->>App: Curated candidates
+    opt AI candidates available
+        App->>LLM: Generate editorial digest with injected provider
+        LLM-->>App: AI text or article-based fallback
+        App->>TG: Format, split, and deliver digest
+    end
+    opt Email enabled and broad candidates available
+        App->>LLM: Generate briefing with same provider
+        LLM-->>App: Briefing text or article-based fallback
+        App->>Mail: Send plain text and HTML
+    end
+```
+
+### Configuration, injection, and operations
+
+- `app.settings` calls its loader when imported. The app requires Telegram credentials and the selected provider key. Email is opt-in and requires sender, recipient, and password when enabled. SMTP port conversion always happens. `app.config` exports compatibility constants used by Telegram and provider adapters.
+- `ProviderFactory.get_provider()` resolves the adapter from the configured provider name. The entry point passes the same typed provider instance to `summarize_news` and `generate_daily_briefing`. The services can accept mock providers. Adapter construction still reads global credential configuration.
+- Telegram sends HTML via `send_message(message: str) -> bool` to the global `CHAT_ID`. The standard INFO logger timestamps progress and failures. The VM runner captures output in `logs/cron.log`.
+- The local virtual environment uses Python 3.14. Git and GitHub Actions definitions are present. [Quality CI](../.github/workflows/quality.yml) uses Python 3.14 and runs Ruff, mypy and pytest with pytest-cov. Black is a local development dependency. The [daily Actions workflow](../.github/workflows/daily.yml) uses Python 3.12. Ruff targets Python 3.12 and mypy targets 3.14.
+- [Deployment](../.github/workflows/deploy.yml) triggers on pushes to `main` and invokes the VM script over SSH. The documented production target is an Oracle Cloud Ubuntu VM. The deploy script resets the VM checkout to `origin/main` and installs runtime requirements. The VM cron template runs the venv-backed shell wrapper. The repository also declares a 00:30 UTC Actions schedule. Active production versions, timezone, and dispatchers require operational verification.
+
+### Known limitations
+
+- Import-time settings couple shared Telegram delivery to AI provider credentials and a single destination. Independent finance startup requires separating configuration loading from shared transport.
+- Failed Telegram sends are logged but their return values are ignored by the orchestration loop. The outer exception handler logs unexpected failures without explicitly returning a failing exit status.
+- Best-effort publisher verification, in-memory deduplication, sequential RSS fetches, and hard splitting of long HTML paragraphs remain limitations.
+- VM cron and GitHub Actions schedules can overlap if both are active and use the same UTC schedule. The two workflows use different Python versions, and the deploy workflow is triggered separately from quality CI.
+
+### Personal Finance domain
+
+The Personal Finance models validate quotes and calculate ratios in-process. `GoldApiProvider` satisfies the synchronous `CommodityMarketDataProvider` protocol using Requests. It turns an XAU or XAG USD spot response into a validated domain quote or raises `CommodityMarketDataError`. The adapter imports independently of application settings. Future orchestration will handle freshness and delivery. See the [finance module guide](modules/PERSONAL_FINANCE.md).
+
+`format_gold_silver_ratio` consumes a validated ratio and creates a plain-text commodities section. It uses the model's ratio property with the original prices and applies Decimal rounding only for display. Provider timestamps are rendered in Asia/Kolkata. A future composer can incorporate the section into a complete report. If delivery uses the current HTML parse mode, the transport boundary must escape the plain text.
+
+## Proposed target architecture
+
+Evolve this repository into a modular monolith for personal intelligence. AI News and Personal Finance have independent commands, orchestration, and configuration. They share infrastructure such as Telegram transport and logging where practical. Each domain owns its models and can be tested without external calls. Keep shared infrastructure independent of either domain's startup validation. See the [decision register](DECISIONS.md) and [finance design](modules/PERSONAL_FINANCE.md).
+
+Technology News, Learning Assistant, Personal Alerts, Investment Tracking, and other personal intelligence services are conceptual extensions awaiting approval.
+
+## Earlier architecture reference
+
+The original architecture notes below retain the project history, deployment rationale, and earlier examples. Use the verified architecture above and the AI News module guide for the current delivery flow and scheduling definitions.
+
 This document describes the architecture of the AI News Telegram Bot, the responsibilities of each module, and the design decisions behind the implementation.
 
 ---

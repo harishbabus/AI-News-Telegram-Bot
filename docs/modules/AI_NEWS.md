@@ -1,0 +1,31 @@
+# AI News
+
+## Purpose and entry point
+
+`python -m app.main` runs the scheduled AI-only Telegram digest and optional broader SMTP briefing. [The orchestrator](../../app/main.py) obtains one provider from the factory. With email disabled it fetches AI feeds only. With email enabled it fetches the broader collection once and uses its curated AI subset for Telegram. It deduplicates, preselects, verifies publisher pages, ranks and caps candidates per category and publisher, then sends Telegram before email. An empty pool skips its corresponding delivery.
+
+## Collection and curation
+
+- [Source registry](../../news/sources.py) includes OpenAI and Google AI RSS, and Google News queries for Anthropic, AI technology, infrastructure, and established outlets. The broader registry adds Python and software development, Telecom/BSS, and Business & Markets.
+- [Fetcher](../../news/fetcher.py) uses feedparser, cleans RSS text, sorts newest candidates first, and filters stale or implausibly future-dated entries. Missing dates remain eligible. Defaults are six accepted entries per feed for AI-only and eight for the broader collection. Feed failures are logged and other feeds continue.
+- [NewsArticle](../../common/models.py) is a mutable dataclass with title, source, summary, URL, category, publication strings, publisher and source quality, verification metadata, content excerpt, and editorial score. `NewsList` is a list of articles.
+- [Deduplication](../../common/utils.py) keeps the first normalized exact or near title match, stripping some publisher suffixes and using SequenceMatcher for longer titles. [Curation](../../services/editorial_scoring.py) checks article content for relevance and requires stronger-source corroboration for qualifying major claims from discovery publishers. [Verification](../../services/article_verifier.py) attempts publisher content checks and best-effort Google News link resolution.
+
+## Summarization and delivery
+
+- The [factory](../../providers/provider_factory.py) resolves Gemini or OpenAI from configuration. The entry point injects the resulting [AIProvider](../../providers/base_provider.py) into both services. Its contract is `summarize(news, prompt=None) -> str`. Gemini retries selected transient failures. OpenAI uses the Responses API.
+- The [Telegram service](../../services/summarizer.py) builds an explicit editorial prompt. The [email service](../../services/briefing_service.py) uses the provider default news prompt and strips stray Markdown bold markers. [Prompt builders](../../prompts/) supply instructions and article evidence. Empty model output or raised generation errors trigger deterministic article-based fallbacks.
+- [Telegram formatting](../../news/formatter.py) escapes text, renders recognized editorial headings in HTML, fills empty recognized sections, and splits output at paragraph boundaries where possible with a 4,000-character budget. The runtime sends the formatted AI-generated editorial digest or its fallback. The raw article digest helper `create_digest` has tests and no call from the runtime entry point.
+- [Telegram delivery](../../telegram/bot.py) posts HTML with previews disabled and a request timeout. `send_message(message: str) -> bool` targets the single imported `CHAT_ID`. Success and errors are logged. The main loop currently ignores the return value. Optional email sends text and HTML through the [mailer](../../mailer/) and logs a failed send.
+
+## Configuration, logging, and scheduling
+
+[Settings](../../app/settings.py) load dotenv and validate during import. Required names are `BOT_TOKEN`, `CHAT_ID`, and the selected AI key. `AI_PROVIDER` defaults to Gemini. `EMAIL_ENABLED` defaults to false. Other email settings cover sender, recipient, app password, SMTP host, and port. Port parsing occurs during import even when email is disabled. [Compatibility exports](../../app/config.py) are used by providers and Telegram.
+
+[Logging](../../common/logger.py) uses standard logging at INFO with timestamp, level, and message. The VM runner redirects output to `logs/cron.log`. [VM cron](../../scripts/cron.txt) and [GitHub Actions](../../.github/workflows/daily.yml) both declare a 00:30 schedule, corresponding to 06:00 IST for a UTC scheduler. Live activation is unverified.
+
+[Tests](../../tests/) cover fetches, deduplication, verification, scoring, prompts, summaries and fallback paths, Telegram splitting and sending, email formatting, and orchestration. Shared fixtures provide articles, mock providers, and feed data. Tests mock external boundaries including Telegram HTTP and provider calls.
+
+## Known limitations and future improvements
+
+Configuration imports couple Telegram to AI credentials, Telegram supports one destination, and a failed chunk does not stop or fail the run. Long paragraphs can split inside HTML, and the main catch-all logs unexpected exceptions without explicitly signalling failure to the scheduler. Telegram logs include the chat identifier and may include upstream response text. RSS retrieval is sequential and has no explicit timeout at its fetch call site. Deduplication is in-memory per run. Future work can consider independent settings, destination routing, stronger delivery status and safer logging, HTML-aware splitting, and scheduling ownership.
