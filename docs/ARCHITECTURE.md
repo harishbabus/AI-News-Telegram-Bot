@@ -14,7 +14,9 @@ AI News is a one-shot Python application. The composition root is `app/main.py` 
 | `providers/` | AIProvider contract, factory, and Gemini and OpenAI SDK adapters. |
 | `personal_finance/commodities/` | Commodity models, provider contract, Gold API adapter, ratio retrieval service, freshness policy, typed feature coordinator, and plain-text section formatter. The package imports independently of AI News and application settings. |
 | `personal_finance/report.py` | Generic immutable report sections and a pure composer for an explicit reporting date. Has no commodity dependencies. |
-| `telegram/`, `mailer/` | Telegram HTTP and email SMTP delivery. The mailer also renders the briefing HTML. |
+| `personal_finance/settings.py` | Explicit loader for immutable finance settings from a supplied mapping or the process environment. Builds a freshness policy only when the feature is enabled. |
+| `personal_finance/delivery.py` | Finance report adapter that binds an injected shared transport to an explicit destination and sends validated plain text. |
+| `telegram/`, `mailer/` | Configuration-independent Telegram HTTP transport, an AI News compatibility wrapper, and email SMTP delivery. The mailer also renders the briefing HTML. |
 | `tests/` | Pytest tests and shared article, feed, and provider fixtures. Mocks replace external dependencies in unit tests. |
 | `scripts/`, `.github/workflows/` | VM runner, cron definition, SSH deployment, scheduled Actions run, and automated quality checks. |
 | `docs/` | Engineering context, operational guides, and module documentation. |
@@ -32,10 +34,11 @@ flowchart LR
     Main --> Services[Summary and briefing services]
     Services --> Provider
     Services --> Prompts[Prompt builders and fallbacks]
-    Main --> TG[Telegram formatter and HTTP sender]
+    Main --> TG[Telegram formatter and AI News sender]
     Main --> Mail[Optional HTML formatter and SMTP sender]
     Main --> Settings[Environment settings]
     TG --> Settings
+    TG --> Transport[Shared Telegram transport]
     Provider --> Settings
 ```
 
@@ -76,18 +79,28 @@ sequenceDiagram
 
 - `app.settings` calls its loader when imported. The app requires Telegram credentials and the selected provider key. Email is opt-in and requires sender, recipient, and password when enabled. SMTP port conversion always happens. `app.config` exports compatibility constants used by Telegram and provider adapters.
 - `ProviderFactory.get_provider()` resolves the adapter from the configured provider name. The entry point passes the same typed provider instance to `summarize_news` and `generate_daily_briefing`. The services can accept mock providers. Adapter construction still reads global credential configuration.
-- Telegram sends HTML via `send_message(message: str) -> bool` to the global `CHAT_ID`. The standard INFO logger timestamps progress and failures. The VM runner captures output in `logs/cron.log`.
+- The AI News wrapper `send_message(message: str) -> bool` passes the configured bot token and chat ID to shared Telegram transport with HTML mode and the existing 30-second timeout. The standard INFO logger timestamps progress and failures. The VM runner captures output in `logs/cron.log`.
 - The local virtual environment uses Python 3.14. Git and GitHub Actions definitions are present. [Quality CI](../.github/workflows/quality.yml) uses Python 3.14 and runs Ruff, mypy and pytest with pytest-cov. Black is a local development dependency. The [daily Actions workflow](../.github/workflows/daily.yml) uses Python 3.12. Ruff targets Python 3.12 and mypy targets 3.14.
 - [Deployment](../.github/workflows/deploy.yml) triggers on pushes to `main` and invokes the VM script over SSH. The documented production target is an Oracle Cloud Ubuntu VM. The deploy script resets the VM checkout to `origin/main` and installs runtime requirements. The VM cron template runs the venv-backed shell wrapper. The repository also declares a 00:30 UTC Actions schedule. Active production versions, timezone, and dispatchers require operational verification.
 
+### Telegram transport
+
+Before Phase 1.11, `telegram.bot.send_message(message)` imported AI News credentials and directly posted form data with a 30-second timeout, HTML mode, and disabled previews. `app.main` called it for each already-formatted digest or fallback chunk, in order. The sender returned a Boolean for ordinary API or request failure, checked a truthy `ok`, and could log request exceptions, chat IDs, and raw Telegram error details.
+
+`TelegramTransport(bot_token, timeout=10.0).send_message(chat_id, message, parse_mode=None)` receives the token at construction and an explicit destination per request. The shared transport uses one HTTPS form POST with normal TLS verification, no redirect following or retries, and Requests environment configuration disabled. The timeout applies separately to connection and reads. Plain text omits the parse-mode field. Existing HTML passes through verbatim. The transport returns `True` only for a 2xx response with a JSON object and Boolean `ok: true`. Expected failures return `False`. Routine logs use sanitized categories and HTTP status. A scoped connection-pool filter drops token-bearing send paths from urllib3 debug output.
+
+`PersonalFinanceTelegramDelivery(transport, chat_id=...)` binds a trimmed nonblank destination. Its `send_report(report)` accepts no route override and sends one unchanged plain-text report. The adapter validates report type, nonblank content, Unicode validity, and a local limit of 4,000 UTF-16 code units before delegating. It propagates the transport Boolean and has no settings, report composition, or calculation dependencies. The future application service will construct this adapter using validated Finance settings.
+
 ### Known limitations
 
-- Import-time settings couple shared Telegram delivery to AI provider credentials and a single destination. Independent finance startup requires separating configuration loading from shared transport.
+- The AI News compatibility wrapper still selects its configured destination. Finance callers can bind an explicit destination through the adapter. Production wiring, bot permissions, and verification of destination identity remain integration tasks.
 - Failed Telegram sends are logged but their return values are ignored by the orchestration loop. The outer exception handler logs unexpected failures without explicitly returning a failing exit status.
 - Best-effort publisher verification, in-memory deduplication, sequential RSS fetches, and hard splitting of long HTML paragraphs remain limitations.
 - VM cron and GitHub Actions schedules can overlap if both are active and use the same UTC schedule. The two workflows use different Python versions, and the deploy workflow is triggered separately from quality CI.
 
 ### Personal Finance domain
+
+The Finance settings module performs no import-time loading or validation. A caller explicitly loads Finance credentials, a dedicated chat, and feature settings. Loading neither initializes dotenv nor imports AI News settings or Telegram. The future entry point owns dotenv initialization. Optional comparison with the AI News destination detects equivalent identifiers locally, and actual destination verification remains an integration responsibility.
 
 The Personal Finance models validate quotes and calculate ratios in-process. `GoldApiProvider` satisfies the synchronous `CommodityMarketDataProvider` protocol using Requests. It turns an XAU or XAG USD spot response into a validated domain quote or raises `CommodityMarketDataError`. The adapter imports independently of application settings. See the [finance module guide](modules/PERSONAL_FINANCE.md).
 

@@ -8,7 +8,7 @@ Current project name is `AI-News-Telegram-Bot`.
 
 GitHub repository [harishbabus/AI-News-Telegram-Bot](https://github.com/harishbabus/AI-News-Telegram-Bot).
 
-Phase 0 documentation and Phase 0.1 environment stabilization are complete. Phases 1.1 to 1.5 delivered the Personal Finance models, commodity provider contract, Gold API adapter, and commodities section formatter in local checkpoint `e8a3c14` on `main`. Phases 1.6 through 1.9 added ratio retrieval, freshness assessment, typed feature outcomes, and report composition. These phases remain uncommitted.
+Phases 1.1 through 1.5 landed in local checkpoint `e8a3c14` on `main`. Phases 1.6 through 1.9 landed in the second local checkpoint `1ed5324`. Phases 1.10 through 1.12 add independent Finance settings, shared Telegram transport, and destination-bound Finance delivery. These phases remain uncommitted.
 
 ## Verified functionality and completed work
 
@@ -173,14 +173,60 @@ Added `personal_finance/report.py`, `personal_finance/commodities/result_formatt
 
 Runtime validation used Python 3.14.5. All four new Python files and the modified formatter passed the Python 3.12 grammar check. A local Python 3.12 runtime was unavailable. A fresh process composed generic and commodity reports with all six configuration variables removed, dotenv disabled, and outbound connections and DNS blocked. The generic composer loaded no commodity modules. Neither path loaded AI News settings, AI provider implementations, Requests, Telegram, or the concrete Gold API adapter.
 
+## Phase 1.10 validation
+
+Added `personal_finance/settings.py` and `tests/personal_finance/test_finance_settings.py`. The loader returns frozen settings, uses an explicit mapping when supplied, hides destination credentials from repr, checks for Finance destination collisions, and constructs a freshness policy only for an enabled feature. No configuration files, AI News settings, or Telegram transport changed. No safe example environment file was tracked, so the Finance guide contains a placeholder example.
+
+| Check | Result |
+| --- | --- |
+| Ruff, Black, strict mypy, `pip check`, `git diff --check` | Passed. Black and mypy checked 76 files. |
+| Focused Finance suite | 226 passed, including 60 new settings cases. No warnings. |
+| Full suite, with and without coverage | 311 passed in each run, including all 251 previous cases and all 85 AI News cases. Zero failures or skips. Both runs reported the existing Gemini SDK deprecation warning. |
+| Statement coverage | 96% overall (2,752/2,872), 92% application source (1,255/1,370), and 100% Personal Finance (342/342). |
+| Settings module | 100% statements (84/84) and branches (18/18). |
+
+The offline integration test loaded two explicit policy configurations and verified the corresponding accepted and rejected feature outcomes using an in-memory provider. A fresh process imported the settings module with Finance, Telegram, and AI variables removed, dotenv disabled, and outbound connections and DNS blocked. It loaded synthetic settings and safely rejected missing configuration without loading AI News, Telegram, Requests, the concrete provider, retrieval service, formatter, or report composer. Python 3.14.5 passed runtime validation. Both new files passed the Python 3.12 grammar check. A local 3.12 runtime was unavailable.
+
+## Phase 1.11 validation
+
+Added `telegram/transport.py`, `tests/test_telegram_transport.py`, and `tests/personal_finance/test_telegram_compatibility.py`. Updated the AI News sender to delegate HTTP delivery and moved the existing sender tests to the shared HTTP mock boundary. Added tests for ordered HTML chunks, delivery after a failed chunk, and the existing summary fallback path. Offline tests reused one transport for two explicit destinations and sent a composed Finance report in plain-text mode to its explicit destination.
+
+| Check | Result |
+| --- | --- |
+| Ruff, Black, strict mypy, `pip check`, `git diff --check` | Passed. Black and mypy checked 79 files. |
+| Focused Telegram suite | 39 passed, including the four existing sender cases. |
+| Focused Finance suite | 227 passed. No warnings. |
+| Full suite, with and without coverage | 346 passed in each run, including the behavioral coverage of all 311 previous cases and the 85 existing AI News cases. Zero failures or skips. Both runs reported the existing Gemini SDK deprecation warning. |
+| Statement coverage | 96% overall (2,973/3,091), 92% application source (1,302/1,415), and 100% Personal Finance (342/342). |
+| Telegram transport coverage | 100% statements (56/56) and branches (14/14). The wrapper also reached 100% statements and branches. |
+
+The shared transport uses a single HTTPS POST, normal TLS verification, and a configurable 10-second connect/read timeout. The wrapper uses the existing 30-second timeout, HTML mode, and configured destination. The stricter success check rejects malformed responses and non-boolean `ok` values. Blank legacy configuration fails locally. Routine logs omit sensitive fields, and a scoped urllib3 filter suppresses send URLs in connection-pool diagnostics. Requests environment overrides and redirect following are disabled.
+
+Runtime checks used Python 3.14.5. The changed Python files passed the Python 3.12 grammar check. A local 3.12 runtime was unavailable. A fresh process imported and constructed the transport with six configuration variables removed, dotenv disabled, and outbound connections and DNS blocked. It loaded neither the AI News wrapper and settings nor AI provider, Finance settings, market data, or report modules. No live calls were made.
+
+## Phase 1.12 validation
+
+Added `personal_finance/delivery.py` and `tests/personal_finance/test_finance_delivery.py`. The adapter binds an explicit destination and makes one plain-text transport call for a valid report. It rejects blank, invalid, or oversized content locally. The Finance cap is 4,000 UTF-16 code units. Mocked integration verified accepted and unavailable Finance reports, same-token delivery through two distinct routes, and no cross-route fallback on failure. AI News callers, HTML, timeout, and chunk order were preserved.
+
+| Check | Result |
+| --- | --- |
+| Ruff, Black, strict mypy, `pip check`, `git diff --check` | Passed. Black and mypy checked 81 files. |
+| Focused Finance suite | 253 passed, including 26 new delivery cases. |
+| Focused Telegram and Finance delivery suite | 65 passed. |
+| Full suite, with and without coverage | 372 passed in each run, including all 346 earlier cases and all 85 original AI News cases. Zero failures or skips. The existing Gemini SDK deprecation warning remains. |
+| Statement coverage | 96% overall (3,124/3,242), 92% application source (1,322/1,435), and 100% Personal Finance (362/362). |
+| Finance delivery coverage | 100% statements (20/20) and branches (8/8). |
+
+Runtime validation used Python 3.14.5. Both new Python files passed the Python 3.12 grammar check. A local 3.12 runtime was unavailable. A fresh process constructed the adapter with all six configuration variables removed, dotenv disabled, and network access blocked. Import and construction loaded shared transport and Requests independently of settings, the AI News wrapper, and finance market data, calculation and report modules. The same process then ran an offline Finance send without AI credentials or `CHAT_ID`. No dependencies changed and no live sends occurred.
+
 ## Technical debt and open verification
 
-- Telegram uses a global destination, imports AI News settings, and has no finance-safe routing path. Settings validate AI credentials at import, parse the SMTP port even when email is disabled, and require sender, recipient, and password when email is enabled.
-- Orchestration ignores individual Telegram send results and logs broad exceptions without explicitly failing the job. Audit chat identifiers and upstream error response text before sharing logs.
+- The AI News wrapper selects one configured destination. Finance delivery binds an explicit destination, and production wiring and bot permission checks are pending. AI News settings still validate AI credentials at import and parse the SMTP port even when email is disabled.
+- AI News orchestration ignores individual Telegram send results and logs broad exceptions without explicitly failing the job. Its chunker does not account for HTML structure, grapheme clusters, or Telegram's post-parsing length rules. Section-aware Finance splitting remains deferred.
 - Sequential RSS retrieval, best-effort publisher verification, in-memory deduplication, and hard-splitting long HTML paragraphs limit reliability.
 - Quality CI uses Python 3.14, scheduled GitHub Actions uses 3.12, and the deployment workflow is triggered independently of quality CI. Confirm VM timezone and which schedules are active before adjusting production scheduling.
 - Production limits for quote age, timestamp skew, and future tolerance are unapproved. Typical upstream data delay and skew, weekend and holiday behavior, delivery-time freshness, retry policy, and explicit onward redistribution terms remain open. Confirm the production VM's Python version and scheduler configuration, finance bot access and destination, and the proposed 07:05 IST schedule before rollout. See the [decision register](DECISIONS.md) and [finance design](modules/PERSONAL_FINANCE.md).
 
 ## Pending and next step
 
-Phases 1.6 through 1.9 are ready for the second local Git checkpoint after explicit approval. Independent Personal Finance configuration validation follows the checkpoint. Production limits, delivery-time checks, retrieval-failure orchestration, and Telegram routing remain later work. See the [roadmap](ROADMAP.md).
+Phases 1.10 through 1.12 are ready for Git Checkpoint 3 after explicit approval. Phase 1.13 — Personal Finance Application Service — follows the checkpoint. Production limits, destination identity verification, delivery-time checks, and retrieval-failure orchestration remain open. See the [roadmap](ROADMAP.md).

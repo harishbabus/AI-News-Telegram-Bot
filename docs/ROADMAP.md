@@ -18,15 +18,17 @@ Phase 1.1 completed the package foundation and domain models in one approved ite
 8. Complete in Phase 1.7. Add a standalone quote age, timestamp skew, and future tolerance policy with explicit limits. Production threshold values still require evidence and approval.
 9. Complete in Phase 1.8. Coordinate retrieval and assessment using an injected policy and return typed accepted or rejected outcomes. Verify the presentation boundary offline.
 10. Complete in Phase 1.9. Personal Finance Report Composer. Render accepted and rejected commodity outcomes and assemble ordered, generic sections using an explicit report date.
-11. Next milestone, pending approval. Create the second local Git checkpoint.
-12. Add independent Personal Finance configuration validation after the checkpoint.
-13. Later integration milestone. Extend Telegram delivery to accept the finance destination with existing AI News calls preserved.
-14. Implement Personal Finance application orchestration and retrieval-failure handling.
-15. Add its independent application entry point.
-16. Complete unit and integration tests using controlled external-service boundaries.
-17. Validate the complete application and AI News regressions.
-18. Prepare deployment and verify operational prerequisites.
-19. Configure independent cron scheduling after explicit production approval and timezone verification.
+11. Complete. Create the second local Git checkpoint (`1ed5324`).
+12. Complete in Phase 1.10. Add independent, explicitly loaded Personal Finance settings and configuration validation.
+13. Complete in Phase 1.11 — Shared Telegram Transport. Separate transport from settings, preserve existing AI News calls, and verify explicit destinations and plain-text Finance compatibility offline.
+14. Complete in Phase 1.12 — Multiple Telegram Destination Integration. Bind the Finance adapter to an explicit destination and verify both routes offline.
+15. Next, pending approval. Git Checkpoint 3.
+16. Phase 1.13 — Personal Finance Application Service. Wire Finance settings, retrieval, presentation, and delivery, with retrieval-failure handling.
+17. Add its independent application entry point.
+18. Complete unit and integration tests using controlled external-service boundaries.
+19. Validate the complete application and AI News regressions.
+20. Prepare deployment and verify operational prerequisites.
+21. Configure independent cron scheduling after explicit production approval and timezone verification.
 
 ## Future planning
 

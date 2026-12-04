@@ -6,12 +6,14 @@ Personal Finance will deliver automated market information, indicators, analytic
 
 ## Implemented package and proposed extensions
 
-Phases 1.1 through 1.9 implemented these files.
+The Finance implementation through Phase 1.12 includes these files.
 
 ```text
 personal_finance/
     __init__.py
     report.py
+    settings.py
+    delivery.py
     commodities/
         __init__.py
         models.py
@@ -35,6 +37,8 @@ tests/
         test_gold_silver_ratio_feature.py
         test_finance_report.py
         test_commodity_result_formatter.py
+        test_finance_settings.py
+        test_finance_delivery.py
 ```
 
 The proposed structure adds an entry point under `app/`, orchestration under `services/`, and a runner under `scripts/` when those steps are approved.
@@ -89,9 +93,43 @@ The policy uses provider timestamps, which may differ from market observation ti
 
 ## Configuration and Telegram
 
-The proposal reuses `BOT_TOKEN` and introduces `PERSONAL_FINANCE_CHAT_ID`. Preserve `CHAT_ID` for AI News. Today Telegram imports `app.config`, which triggers `app.settings` validation for Telegram and AI provider credentials, along with SMTP port parsing. Finance needs an independently validated configuration and a Telegram transport path that can be imported and used without importing AI News settings or requiring Gemini/OpenAI credentials.
+`load_personal_finance_settings(environ=None)` reads the process environment. With a supplied mapping, including an empty one, it reads that mapping exclusively. Both settings models are frozen and slotted. The module imports without loading or validating environment values, and the loader does not read files, modify the supplied mapping or environment, or initialize dotenv. The future entry point will initialize dotenv explicitly before calling the loader.
 
-The current `send_message(message: str) -> bool` uses one global chat ID. A possible compatible interface is `send_message(message: str, chat_id: str | None = None) -> bool`. Validate the finance destination before dispatch and always pass it explicitly. An absent destination must fail finance configuration before any delivery. Preserve existing AI News call behavior.
+| Variable | Required | Default | Accepted value |
+| --- | --- | --- | --- |
+| `BOT_TOKEN` | Always | None | Nonblank string. Trimmed and omitted from settings representations. |
+| `PERSONAL_FINANCE_CHAT_ID` | Always | None | Nonblank string, including negative numeric identifiers. Trimmed and omitted from settings representations. |
+| `FINANCE_GOLD_SILVER_RATIO_ENABLED` | No | `true` | Case-insensitive `true` or `false`, with surrounding whitespace allowed. |
+| `FINANCE_GOLD_API_TIMEOUT_SECONDS` | No | `10` | Finite, positive number of seconds. Applies separately to connect and read, with no total deadline. |
+| `FINANCE_GOLD_SILVER_MAX_QUOTE_AGE_SECONDS` | When enabled | None | Positive whole seconds within the supported duration range. |
+| `FINANCE_GOLD_SILVER_MAX_TIMESTAMP_SKEW_SECONDS` | When enabled | None | Nonnegative whole seconds within the supported duration range. |
+| `FINANCE_GOLD_SILVER_MAX_FUTURE_TOLERANCE_SECONDS` | When enabled | None | Nonnegative whole seconds within the supported duration range. |
+
+Durations accept ASCII decimal integer strings with an optional sign. Fractional, exponent, blank, and out-of-range duration values are rejected. Integer seconds are the environment interface only. The underlying policy still accepts microsecond-resolution durations. No production freshness limits are set.
+
+When disabled, the loader ignores freshness variables and omits the policy. It still validates both Telegram settings and the timeout. Configuration errors name the relevant variable and constraint without displaying raw values.
+
+`CHAT_ID` is optional and used solely to reject local destination collisions. Numeric comparison normalizes sign and zero padding. Textual comparison ignores case and one optional leading `@`. The loader retains the trimmed Finance identifier as a string and never uses the AI News destination as a fallback. Configuration-only comparison cannot determine whether different identifiers refer to the same Telegram chat. Actual verification remains an integration task. AI provider credentials and AI News email settings are unnecessary for Finance.
+
+Illustrative placeholders for an enabled deployment. Supply owner-approved thresholds separately and keep real secrets outside Git.
+
+```text
+BOT_TOKEN=<bot-token>
+PERSONAL_FINANCE_CHAT_ID=<finance-chat-id>
+FINANCE_GOLD_SILVER_RATIO_ENABLED=true
+FINANCE_GOLD_API_TIMEOUT_SECONDS=10
+FINANCE_GOLD_SILVER_MAX_QUOTE_AGE_SECONDS=<approved-positive-integer>
+FINANCE_GOLD_SILVER_MAX_TIMESTAMP_SKEW_SECONDS=<approved-nonnegative-integer>
+FINANCE_GOLD_SILVER_MAX_FUTURE_TOLERANCE_SECONDS=<approved-nonnegative-integer>
+```
+
+Phase 1.11 added [shared Telegram transport](../../telegram/transport.py). It accepts a token at construction and a destination on each send. The default 10-second timeout applies separately to connection and reads. The AI News compatibility wrapper continues to import its existing settings.
+
+Phase 1.12 added `PersonalFinanceTelegramDelivery(transport, chat_id=...)`. It binds one explicit, trimmed destination and exposes `send_report(report: str) -> bool` with no destination override. The adapter trusts the supplied destination. Existing settings own local collision detection, and application composition must supply the validated Finance destination. Real bot permissions and chat identity remain deployment checks.
+
+The adapter rejects non-string, blank, invalid Unicode, and oversized reports before sending. The local cap is 4,000 UTF-16 code units, including whitespace, and supplementary characters count as two units. This is a conservative single-message policy, not a claim about Telegram's exact counting. Telegram documents up to 4,096 characters after entity parsing. Finance section-aware splitting is deferred until multiple financial features justify it. The separate AI News chunker still uses Python string length and can split inside HTML or grapheme clusters. [Telegram sendMessage documentation](https://core.telegram.org/bots/api#sendmessage)
+
+Valid reports pass unchanged through a single plain-text send, preserving less-than signs, ampersands, Unicode, and internal formatting. The result is the transport Boolean. A successful result means API acceptance. There is no retry or fallback route, and failure logs remain sanitized by shared transport. Mocked tests delivered accepted and unavailable reports, verified both routes using the same synthetic token, and preserved the AI News wrapper's HTML, timeout, and chunk order.
 
 ## Commodities section
 
@@ -99,7 +137,7 @@ The current `send_message(message: str) -> bool` uses one global chat ID. A poss
 
 Prices and the ratio use grouping separators and two-decimal `ROUND_HALF_UP` display, with enough local Decimal precision to evaluate the model's ratio property from the unrounded prices. A positive amount that would display as zero is shown as `<0.01`, with any currency prefix placed after the less-than sign. USD uses `$` and other currencies display their identifiers. The formatter preserves the unit, abbreviates recognized troy-ounce labels to `troy oz`, and explains the ratio using the supplied unit. Shared sources appear once and different sources appear on separate gold and silver lines.
 
-Each original quote timestamp is rendered separately in Asia/Kolkata using an ISO-style date and 24-hour time with a zone abbreviation. The existing `tzdata` dependency supports Windows when system zone data is unavailable. These labels refer to provider updates. They do not assert freshness. The formatter uses no provider or application configuration. The current Telegram sender uses HTML parse mode, so future integration must escape plain text such as `<` and `&` at the transport boundary or use a plain-text send mode.
+Each original quote timestamp is rendered separately in Asia/Kolkata using an ISO-style date and 24-hour time with a zone abbreviation. The existing `tzdata` dependency supports Windows when system zone data is unavailable. These labels refer to provider updates. They do not assert freshness. Shared Telegram transport can send the plain-text report directly. The AI News wrapper uses HTML mode, which would require escaping the Finance text before use.
 
 Illustrative section using the dated sample quotes from the API investigation.
 
