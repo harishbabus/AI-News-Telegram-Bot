@@ -12,7 +12,8 @@ AI News is a one-shot Python application. The composition root is `app/main.py` 
 | `services/` | Editorial scoring, publisher verification via HTTP, summarization, and deterministic fallback rendering. |
 | `prompts/` | Article-based prompt construction for Telegram and the broader briefing. |
 | `providers/` | AIProvider contract, factory, and Gemini and OpenAI SDK adapters. |
-| `personal_finance/commodities/` | Commodity models, synchronous provider contract, Gold API adapter, and a pure plain-text report formatter. The package imports independently of AI News and application settings. |
+| `personal_finance/commodities/` | Commodity models, provider contract, Gold API adapter, ratio retrieval service, freshness policy, typed feature coordinator, and plain-text section formatter. The package imports independently of AI News and application settings. |
+| `personal_finance/report.py` | Generic immutable report sections and a pure composer for an explicit reporting date. Has no commodity dependencies. |
 | `telegram/`, `mailer/` | Telegram HTTP and email SMTP delivery. The mailer also renders the briefing HTML. |
 | `tests/` | Pytest tests and shared article, feed, and provider fixtures. Mocks replace external dependencies in unit tests. |
 | `scripts/`, `.github/workflows/` | VM runner, cron definition, SSH deployment, scheduled Actions run, and automated quality checks. |
@@ -88,9 +89,15 @@ sequenceDiagram
 
 ### Personal Finance domain
 
-The Personal Finance models validate quotes and calculate ratios in-process. `GoldApiProvider` satisfies the synchronous `CommodityMarketDataProvider` protocol using Requests. It turns an XAU or XAG USD spot response into a validated domain quote or raises `CommodityMarketDataError`. The adapter imports independently of application settings. Future orchestration will handle freshness and delivery. See the [finance module guide](modules/PERSONAL_FINANCE.md).
+The Personal Finance models validate quotes and calculate ratios in-process. `GoldApiProvider` satisfies the synchronous `CommodityMarketDataProvider` protocol using Requests. It turns an XAU or XAG USD spot response into a validated domain quote or raises `CommodityMarketDataError`. The adapter imports independently of application settings. See the [finance module guide](modules/PERSONAL_FINANCE.md).
 
-`format_gold_silver_ratio` consumes a validated ratio and creates a plain-text commodities section. It uses the model's ratio property with the original prices and applies Decimal rounding only for display. Provider timestamps are rendered in Asia/Kolkata. A future composer can incorporate the section into a complete report. If delivery uses the current HTML parse mode, the transport boundary must escape the plain text.
+`GoldSilverRatioService` depends on the provider protocol and an injected clock that defaults to UTC. It retrieves gold and then silver, reads the clock after both retrievals succeed, and constructs the domain object. Provider errors propagate unchanged. The domain model validates symbols, currency and unit compatibility, and an aware calculation timestamp.
+
+`QuoteFreshnessPolicy` independently assesses a ratio at its calculation timestamp. It normalizes all instants to UTC, preserves signed quote ages and absolute skew, and returns all applicable issues in stable order. All three limits are supplied explicitly. The retrieval service and Gold API adapter do not apply the policy.
+
+`GoldSilverRatioFeature` receives the retrieval service and freshness policy. It calls each once and returns an immutable accepted or rejected result containing the original ratio and assessment. Retrieval and domain-validation errors propagate before assessment. Acceptance is evaluated at calculation time and does not establish the accuracy or market timeliness of the underlying quotes.
+
+`format_gold_silver_ratio_result` branches on the typed outcome. It delegates accepted results to the existing commodity formatter, and renders rejected results as unavailable with all reasons in issue order. Both paths share source attribution and provider-update timestamps in Asia/Kolkata. The commodity presentation module creates generic `FinanceReportSection` values. The composer takes those prepared sections, in caller order, and an explicit date. Retrieval failures happen before there is a feature result and remain an application-service responsibility. If delivery uses the current HTML parse mode, the transport boundary must escape the plain text.
 
 ## Proposed target architecture
 

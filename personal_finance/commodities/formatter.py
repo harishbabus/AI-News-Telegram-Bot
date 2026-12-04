@@ -21,6 +21,21 @@ def _format_updated_at(timestamp: datetime) -> str:
     return f"{timestamp.astimezone(_DISPLAY_ZONE):%Y-%m-%d %H:%M:%S %Z}"
 
 
+def _format_quote_provenance(ratio: GoldSilverRatio) -> str:
+    gold, silver = ratio.gold, ratio.silver
+    gold_source, silver_source = gold.source.strip(), silver.source.strip()
+    source = (
+        f"Source: {gold_source}"
+        if gold_source == silver_source
+        else f"Gold source: {gold_source}\nSilver source: {silver_source}"
+    )
+    return (
+        f"{source}\n\n"
+        f"Gold updated: {_format_updated_at(gold.timestamp)}\n"
+        f"Silver updated: {_format_updated_at(silver.timestamp)}"
+    )
+
+
 def format_gold_silver_ratio(ratio: GoldSilverRatio) -> str:
     """Render the commodities section with prices, ratio, and quote provenance."""
     gold, silver = ratio.gold, ratio.silver
@@ -55,19 +70,11 @@ def format_gold_silver_ratio(ratio: GoldSilverRatio) -> str:
             f"{equivalent} units of silver ({unit})."
         )
 
-    gold_source, silver_source = gold.source.strip(), silver.source.strip()
-    source = (
-        f"Source: {gold_source}"
-        if gold_source == silver_source
-        else f"Gold source: {gold_source}\nSilver source: {silver_source}"
-    )
     return (
         "COMMODITIES\n\n"
         f"Gold: {gold_amount} / {unit}\n"
         f"Silver: {silver_amount} / {unit}\n\n"
         f"Gold–Silver Ratio: {ratio_amount}\n\n"
         f"{explanation}\n\n"
-        f"{source}\n\n"
-        f"Gold updated: {_format_updated_at(gold.timestamp)}\n"
-        f"Silver updated: {_format_updated_at(silver.timestamp)}"
+        f"{_format_quote_provenance(ratio)}"
     )

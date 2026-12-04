@@ -14,14 +14,19 @@ Phase 1.1 completed the package foundation and domain models in one approved ite
 4. Complete in Phases 1.3 and 1.4. Verify Gold API's contract and implement the approved synchronous XAU/XAG adapter. See the [verification report](modules/COMMODITY_MARKET_DATA_API.md).
 5. Complete in Phase 1.1. Calculate the ratio with Decimal through the domain model property.
 6. Complete in Phase 1.5. Implement and test the pure commodities section formatter for a validated Gold–Silver Ratio.
-7. Extend Telegram delivery to accept the finance destination with existing AI News calls preserved.
-8. Add independent finance configuration.
-9. Implement Personal Finance orchestration.
-10. Add its independent application entry point.
-11. Complete unit and integration tests using controlled external-service boundaries.
-12. Validate the complete application and AI News regressions.
-13. Prepare deployment and verify operational prerequisites.
-14. Configure independent cron scheduling after explicit production approval and timezone verification.
+7. Complete in Phase 1.6. Orchestrate Gold–Silver Ratio retrieval through the injected provider and clock.
+8. Complete in Phase 1.7. Add a standalone quote age, timestamp skew, and future tolerance policy with explicit limits. Production threshold values still require evidence and approval.
+9. Complete in Phase 1.8. Coordinate retrieval and assessment using an injected policy and return typed accepted or rejected outcomes. Verify the presentation boundary offline.
+10. Complete in Phase 1.9. Personal Finance Report Composer. Render accepted and rejected commodity outcomes and assemble ordered, generic sections using an explicit report date.
+11. Next milestone, pending approval. Create the second local Git checkpoint.
+12. Add independent Personal Finance configuration validation after the checkpoint.
+13. Later integration milestone. Extend Telegram delivery to accept the finance destination with existing AI News calls preserved.
+14. Implement Personal Finance application orchestration and retrieval-failure handling.
+15. Add its independent application entry point.
+16. Complete unit and integration tests using controlled external-service boundaries.
+17. Validate the complete application and AI News regressions.
+18. Prepare deployment and verify operational prerequisites.
+19. Configure independent cron scheduling after explicit production approval and timezone verification.
 
 ## Future planning
 
