@@ -417,10 +417,16 @@ def test_bootstrap_failures_cleanup_only_owned_environment(
         if fault == "cleanup":
             real_rmtree = shutil.rmtree
 
-            def fail_owned_cleanup(path: Path) -> None:
+            def fail_owned_cleanup(path: Any, *args: Any, **kwargs: Any) -> None:
                 if path == env_path:
                     raise PermissionError("synthetic diagnostic")
-                real_rmtree(path)
+                real_rmtree(path, *args, **kwargs)
+
+            setattr(
+                fail_owned_cleanup,
+                "avoids_symlink_attacks",
+                real_rmtree.avoids_symlink_attacks,
+            )
 
             patch.setattr(shutil, "rmtree", fail_owned_cleanup)
         with pytest.raises(PreparationError, match=f"^{category}$") as error:
@@ -560,10 +566,21 @@ def test_guard_publication_failure_does_not_spawn(
         else:
             original_open = os.open
 
-            def fail_open(path: Any, flags: int, mode: int = 0o777) -> int:
-                if path == guard:
+            def fail_open(
+                path: Any,
+                flags: int,
+                mode: int = 0o777,
+                *,
+                dir_fd: int | None = None,
+            ) -> int:
+                guard_create_flags = os.O_CREAT | os.O_EXCL
+                if (
+                    path == guard
+                    and flags & guard_create_flags == guard_create_flags
+                    and dir_fd is None
+                ):
                     raise PermissionError("synthetic guard permission failure")
-                return original_open(path, flags, mode)
+                return original_open(path, flags, mode, dir_fd=dir_fd)
 
             patch.setattr(os, "open", fail_open)
         patch.setattr(

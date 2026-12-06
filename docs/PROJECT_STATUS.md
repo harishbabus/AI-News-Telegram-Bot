@@ -456,3 +456,25 @@ V.3B addresses the hosted interpreter fixture failure from run 47632607354 witho
 ## D.3.2-V.3C
 
 V.3C reviewed the scoped fixture correction and passed local validation. The corrective checkpoint awaits separate approval for publication and Linux verification. Production trust policy, deployment authorization and D.3.3 remain unchanged.
+
+
+## D.3.2-V.3D / V.3E
+
+Corrective checkpoint `9488c9da514d96ae28eb84ec19c1d6ad5c3b9161` was published and run 47633905984 failed on both Linux runtimes: 604/621 passed, 17 failed, zero skipped. The earlier interpreter-trust fixture blocker no longer prevented execution. Fifteen failures stop at environment-entry validation (`environment_path_unsafe`); one each are fault-injection wrapper interface defects involving `shutil.rmtree` and `os.open(dir_fd=...)`. The exact invalid environment entry remains unknown. V.3E corrected only the two test wrappers; Windows validation passed 478/621 with 143 Linux skips and all 338 Finance tests. A Linux-only, sanitized filesystem diagnostic requires separate approval. D.3.2 remains unaccepted; deployment and D.3.3 remain unauthorized.
+
+
+## D.3.2-V.3E.1
+
+A temporary opt-in Linux environment diagnostic and separate validation-branch workflow are prepared locally. F3/F4 test-only corrections remain accepted; F2 is unresolved and production validation is unchanged. The diagnostic targets the existing real-venv test, then runs the two F3/F4 cases independently. Windows does not execute its active Linux path. No diagnostic workflow was triggered or published. Remove the temporary helper/workflow after evidence review; D.3.2 remains unaccepted.
+
+Final local rerun: focused deployment 21 passed/143 Linux-only skips of 164; Personal Finance 338 passed; full suite 478 passed/143 Linux-only skips of 621, zero failures. Coverage including the inactive helper is 67% overall; dependency preparation is 76/369 (21%). Ruff, Black, strict MyPy, pip check and diff checks pass. Linux diagnostic execution and workflow validation remain pending.
+
+
+## D.3.2-V.3E.2A
+
+The temporary diagnostic now uses bounded, nonblocking, no-follow reads with descriptor type/identity checks and explicit incomplete-inspection reporting. Twelve temporary safety tests were added (ten Linux-only, two portable); the temporary workflow runs them before F2 and leaves F3/F4 independent after capability checks. Windows validation: diagnostic tests 2 passed/10 skipped; focused deployment 21 passed/143 skipped of 164; Finance 338 passed; full suite 480 passed/153 skipped of 633, zero failures. Full coverage is 66%, including temporary diagnostic code; Linux target is 633 passes with zero skips per runtime. F2 is unresolved; F3/F4 require Linux execution; D.3.2 remains unaccepted.
+
+
+## D.3.2-V.3E.2B
+
+Corrected temporary diagnostic configuration control flow after review found an uninitialized `fields` access for missing or non-regular `pyvenv.cfg`, which could suppress accumulated findings. Field checks now run only after successful parsing; missing, non-regular and incomplete reads are reported distinctly, with prior filesystem findings retained. Two portable inspector cases were added. Windows validation: diagnostic module 14 collected (4 passed, 10 Linux-only skipped); focused deployment 21 passed/143 skipped of 164; Finance 338 passed; full suite 482 passed/153 skipped of 635, zero failures. Ruff, Black, strict MyPy, pip check and diff checks pass. F2, safe-open Linux execution and F3/F4 Linux verification remain pending; D.3.2 is not accepted.

@@ -153,3 +153,25 @@ Review and approve a test-only V.3B checkpoint before a separate validation-bran
 ## D.3.2-V.3C
 
 V.3C is the local test-only checkpoint. Publication and Linux validation require separate approval. The target remains 621 passes per runtime, with zero failures and skips. D.3.3 remains blocked.
+
+
+## D.3.2-V.3D / V.3E
+
+Run 47633905984 exposed 15 Linux environment-tree validation failures and two test fault-injection interface defects. V.3E fixes the `rmtree` and `os.open` test wrappers only. The violating `.venv` entry is unknown, so production validation remains unchanged pending an approved sanitized diagnostic on Linux. Re-run both Python matrix legs with 621 passes, zero failures/skips and successful JUnit gates after that evidence and any separately approved correction. D.3.2 is not accepted; D.3.3 remains blocked.
+
+
+## D.3.2-V.3E.1
+
+The temporary opt-in Linux diagnostic records the real venv filesystem state before production validation and separately runs the corrected F3/F4 cases. The trigger is restricted to the validation branch and deployment is absent. A Linux run and any production correction require separate approval. Remove the temporary diagnostic artifacts after evidence review; D.3.2 remains unaccepted.
+
+Final local rerun remained at 621 collected, 478 passed, 143 Linux-only skips, zero failures; Finance had 338 passes. The diagnostic plugin is inactive in normal test execution. Windows cannot resolve F2 or exercise the temporary workflow; Linux runtime evidence and final D.3.2 acceptance remain pending.
+
+
+## D.3.2-V.3E.2A
+
+The temporary diagnostic safe-read correction adds 12 safety cases (ten Linux-only, two portable) and a prerequisite workflow step before F2. Windows validation reports 480 passed and 153 Linux-only skipped of 633, with zero failures; the Linux full-suite target is 633 passes, zero failures/skips per runtime. Temporary diagnostic infrastructure must be removed after evidence review. F2 remains unresolved and D.3.2 is not accepted. Publication and hosted execution require separate approval.
+
+
+## D.3.2-V.3E.2B
+
+The temporary diagnostic now handles missing and non-regular `pyvenv.cfg` without uninitialized-field access and retains earlier filesystem findings. Two portable `_inspect_environment` cases were added. Windows validation: 635 collected, 482 passed, 153 Linux-only skips, zero failures; diagnostic module 4 passed/10 skipped; Finance 338 passed. Static checks and `pip check` passed. Linux diagnostic and safe-open tests, F2 resolution, F3/F4 verification, publication and D.3.2 acceptance remain pending separate approval.
