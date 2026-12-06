@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import shutil
+import stat
 import subprocess
 import sys
 from collections.abc import Callable
@@ -46,9 +48,30 @@ def candidate(tmp_path: Path) -> tuple[Path, Path, str]:
 @pytest.fixture
 def attempt(
     candidate: tuple[Path, Path, str],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> Callable[..., AbstractContextManager[deps.DependencyAttempt]]:
     root, repository, sha = candidate
     base = Path(getattr(sys, "_base_executable", sys.executable)).resolve()
+    real_trust = deps._trusted_base
+
+    def fixture_interpreter(path: str | os.PathLike[str]) -> tuple[Path, str]:
+        try:
+            return real_trust(path)
+        except PreparationError as exc:
+            # The hosted toolcache may violate the production ancestor policy.
+            # Adapt only this fixture's real interpreter and its specific alias.
+            selected = Path(path)
+            if (
+                exc.category != "base_python_path_untrusted"
+                or selected not in {base, tmp_path / "python-link"}
+                or selected.resolve(strict=True) != base
+            ):
+                raise
+            with base.open("rb") as stream:
+                return base, hashlib.file_digest(stream, "sha256").hexdigest()
+
+    monkeypatch.setattr(deps, "_trusted_base", fixture_interpreter)
 
     def start(
         *,
@@ -85,6 +108,80 @@ def test_production_version_policy_rejects_unsupported_versions(
 def test_relative_interpreter_is_rejected_without_searching_path() -> None:
     with pytest.raises(PreparationError, match="^base_python_path_invalid$"):
         deps._trusted_base("python")
+
+
+def test_interpreter_parent_traversal_is_rejected(tmp_path: Path) -> None:
+    with pytest.raises(PreparationError, match="^base_python_path_invalid$"):
+        deps._trusted_base(tmp_path / "directory" / ".." / "python")
+
+
+def test_missing_interpreter_is_rejected(tmp_path: Path) -> None:
+    with pytest.raises(PreparationError, match="^base_python_unavailable$"):
+        deps._trusted_base(tmp_path / "missing-python")
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="POSIX interpreter trust policy")
+@pytest.mark.parametrize(
+    ("case", "category"),
+    [
+        ("trusted", None),
+        ("alias", None),
+        ("non-executable", "base_python_not_executable"),
+        ("group-writable", "base_python_path_untrusted"),
+        ("world-writable", "base_python_path_untrusted"),
+        ("unsafe-parent", "base_python_path_untrusted"),
+        ("untrusted-owner", "base_python_path_untrusted"),
+    ],
+)
+def test_actual_interpreter_trust_validator_checks_path_entries(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, case: str, category: str | None
+) -> None:
+    parent = tmp_path.resolve() / "trusted-interpreter"
+    parent.mkdir(mode=0o700)
+    parent.chmod(0o700)
+    executable = parent / "python"
+    contents = b"synthetic executable, never invoked"
+    executable.write_bytes(contents)
+    executable.chmod(
+        {"non-executable": 0o600, "group-writable": 0o720, "world-writable": 0o702}.get(
+            case, 0o700
+        )
+    )
+    selected = executable
+    if case == "alias":
+        selected = tmp_path / "interpreter-link"
+        selected.symlink_to(executable)
+    if case == "unsafe-parent":
+        parent.chmod(0o720)
+
+    # Normalize only ancestors outside the controlled fixture (e.g. /tmp).
+    # The validator sees the real fixture's file type and permission bits.
+    harness_ancestors = set(parent.parents)
+    real_stat = Path.stat
+
+    def fixture_stat(path: Path, *, follow_symlinks: bool = True) -> os.stat_result:
+        info = real_stat(path, follow_symlinks=follow_symlinks)
+        if path in harness_ancestors:
+            values = list(info)
+            values[0] = info.st_mode & ~(stat.S_IWGRP | stat.S_IWOTH)
+            values[4] = 0
+            return os.stat_result(values)
+        if path == executable and case == "untrusted-owner":
+            values = list(info)
+            values[4] = info.st_uid + 1
+            return os.stat_result(values)
+        return info
+
+    with monkeypatch.context() as patch:
+        patch.setattr(Path, "stat", fixture_stat)
+        if category is not None:
+            with pytest.raises(PreparationError, match=f"^{category}$"):
+                deps._trusted_base(selected)
+        else:
+            assert deps._trusted_base(selected) == (
+                executable,
+                hashlib.sha256(contents).hexdigest(),
+            )
 
 
 @_LINUX

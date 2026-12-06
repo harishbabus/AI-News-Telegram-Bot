@@ -285,3 +285,13 @@ The shared runner conditional passed the complete isolated Git Bash truth table 
 ## D.3.2-V.2 resumed checkpoint
 
 V.3 requires separately approved fast-forward publication of the exact local checkpoint to validation/linux-runner-infrastructure. Python 3.12 and 3.14 must each pass 612 cases with zero failures and zero skips, including both JUnit gates, static quality, dependency and Git capability checks, runner guard symlink cases and changed D.2 regressions. Production deployment must be skipped and main must remain unchanged.
+
+
+## D.3.2-V.3B
+
+Run 47632607354 failed with 587 passes, 25 interpreter-trust failures and zero skips on both Linux runtimes. All 44 runner and 63 exact-SHA cases passed. V.3B adapts only the test fixture and adds nine trust cases. The next approved run must pass all 621 cases per runtime with zero failures and zero skips, reach both JUnit gates and skip deployment.
+
+
+## D.3.2-V.3C
+
+V.3C passed the local checkpoint gate. A separately approved validation-branch run must pass 621 cases with zero failures and zero skips on both Python 3.12 and 3.14. Both JUnit gates, static quality, dependency consistency and Linux/Git capability checks must pass. Production deployment must remain skipped.

@@ -175,3 +175,37 @@ Windows validation retained 612 collected, 476 passed and 136 skipped, including
 ## D.3.2-V.2 resumed checkpoint
 
 V.2A is accepted locally. The resumed V.2 review repeated the corrected Git Bash truth table and syntax checks. A present guard or failed enumeration returned 78, and successful empty enumeration permitted execution. Symlink creation was unavailable. The B1, H1 and H2 controls and existing Linux tests remain in the checkpoint. Windows validation collected 612 cases with 476 passes, 136 Linux skips and zero failures. Focused deployment had 19 passes and 136 skips out of 155. Finance passed all 338. Coverage remained 70% overall, 96% app, 100% Finance and shared Telegram transport, 26% exact-SHA and 20% dependency preparation. Static checks, pip check and Python 3.12 grammar passed. Linux verification must include changed D.2 and runner behavior. D.3.3 remains blocked.
+
+
+## D.3.2-V.3B
+
+## D.3.2-V.3B interpreter fixture correction
+
+Owner-supplied logs completed the review of run 47632607354, run 15, attempt 1, on checkpoint 03d0fdb18c632a09113cc2eab830bbfa7cc4c681. Ubuntu 26.04.1 LTS and Git 2.56.1 were reported on both legs. Python 3.12.16 completed in 22.84 seconds and Python 3.14.10 in 13.50 seconds. Each collected 612 with 587 passed, 25 failed, zero skipped and 89% overall coverage. JUnit XML was generated. Pytest failed before the JUnit gate ran. Python 3.14 reported the existing Google GenAI warning. Static quality, dependency consistency and Linux/Git capability checks passed. Deployment skipped.
+
+On each runtime, all 338 Finance, 85 original AI News, 34 other existing, 63 exact-SHA and 44 runner cases passed. Dependency preparation passed 23 of 48. The corrected shared runner guard has Linux regression evidence, and the historical D.2 acceptance stands.
+
+All 25 failures returned base_python_path_untrusted at the published _trusted_base ancestor validation. Hosted Python used the CI toolcache. The exact failing entry, UID and permission bits are unavailable. The attempt fixture resolves sys._base_executable, falling back to sys.executable, and its real-venv test creates a temporary alias of that interpreter. Other uses select the fixture's default interpreter. The affected cases were:
+
+| Group | Blocked cases | Count |
+| --- | --- | ---: |
+| Real bootstrap | test_real_scoped_venv_is_created_at_final_path_and_removed | 1 |
+| Bootstrap fault injection | test_bootstrap_failures_cleanup_only_owned_environment: creation, probe-failure, probe-timeout, timeout, interrupt, missing-python, prefix, pip, post-source, cleanup, unconfirmed-writers | 11 |
+| Live writer | test_live_writer_recovery_guard_blocks_after_lock_unwinds | 1 |
+| Guard publication | test_guard_publication_failure_does_not_spawn: create, fsync | 2 |
+| Caller unwind | test_caller_unwind_revokes_scope_and_releases_lock: RuntimeError, KeyboardInterrupt, SystemExit | 3 |
+| Signal boundaries | test_signals_are_deferred_until_supervised_cleanup: launch, registered, wait, inspection, termination, teardown | 6 |
+| Surviving descendant | test_parent_exit_and_term_resistant_descendant_are_reaped | 1 |
+
+A fully copied interpreter is impractical for this correction. A lone binary cannot establish matching shared libraries, prefix, stdlib and ensurepip. A full copy requires a trusted ancestor chain and validated relocatability on both runtimes, with added disk and cleanup cost. A symlink resolves back into the toolcache. No installation or permission changes were performed.
+
+The test-only attempt fixture first calls the real validator. It adapts only the specific untrusted-path error for the actual selected base or its explicit temporary alias resolving to the same executable. It computes the digest from real executable bytes. Invalid paths, missing files and other trust errors still take the original route. This adaptation does not attest trust of the hosted toolcache. Version and prefix probes, real venv, actual guards, flock, process supervision, signals and cleanup retain their production paths. No production or workflow changes were made.
+
+Nine security cases were added: portable rejection of parent traversal and missing interpreter, plus Linux cases for valid executable, valid alias, non-executable file, group- and world-writable executables, unsafe parent and wrong ownership. They invoke the real validator independently of the attempt fixture. For the Linux fixture, only ancestors outside the synthetic trust tree are normalized in test observations. The wrong-owner case also injects a UID for its one file. The executable is never run by these isolated validator tests.
+
+Windows collected 621 tests: 478 passed, 143 Linux skips, zero failures. The focused deployment suite collected 164: 21 passed, 143 skipped. Finance passed all 338. Dependency preparation now has 57 cases. Coverage: 70% overall (4260 of 6122), 96% app (180 of 188), 100% Finance and shared Telegram transport, 26% exact-SHA (120 of 457), 21% dependency preparation (76 of 369). Ruff, Black, strict MyPy, pip check, Bash syntax and Python 3.12 grammar passed. The 25 blocked scenarios and seven Linux trust cases require hosted Linux execution. Next acceptance target is 621 passes and zero skips per runtime, with both JUnit gates and skipped deployment. D.3.2 stays unaccepted pending verification.
+
+
+## D.3.2-V.3C
+
+V.3C reviewed the actual diff. The fixture calls the unchanged validator first, handles only its exact untrusted-path category for the selected interpreter or explicit alias, verifies resolution and hashes the original executable. Its monkeypatch is test-scoped. Independent trust cases call the real validator with real fixture modes and narrowly controlled outside-ancestor and designated-owner observations. The 25 safety assertions remain intact. Windows rerun confirmed 478 passed and 143 skipped from 621, focused deployment 21 passed and 143 skipped from 164, and all 338 Finance cases passed. Ruff, Black, strict MyPy, pip check, Python 3.12 grammar, Bash syntax and whitespace checks passed. Coverage remains the measurements above. The local checkpoint is eligible for review. Linux and production verification remain pending.

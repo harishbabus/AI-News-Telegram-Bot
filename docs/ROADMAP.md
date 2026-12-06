@@ -143,3 +143,13 @@ The narrow shared runner guard fix passed isolated Bash behavior checks on Windo
 ## D.3.2-V.2 resumed checkpoint
 
 The next step is D.3.2-V.3 controlled validation branch publication and Linux runtime verification, subject to separate approval. Each runtime must pass all 612 cases with zero failures and zero skips. D.3.3 remains blocked.
+
+
+## D.3.2-V.3B
+
+Review and approve a test-only V.3B checkpoint before a separate validation-branch push. The next Linux target is 621 passes with zero failures and zero skips per runtime. D.3.3 remains blocked.
+
+
+## D.3.2-V.3C
+
+V.3C is the local test-only checkpoint. Publication and Linux validation require separate approval. The target remains 621 passes per runtime, with zero failures and skips. D.3.3 remains blocked.

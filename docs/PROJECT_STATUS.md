@@ -446,3 +446,13 @@ The shared runner guard bypass is locally corrected. Windows results remain 476 
 ## D.3.2-V.2 resumed checkpoint
 
 V.2A is accepted locally and the V.2 checkpoint gate passed. Windows reported 476 passes and 136 Linux skips out of 612. Linux runtime acceptance and D.3.3 remain pending.
+
+
+## D.3.2-V.3B
+
+V.3B addresses the hosted interpreter fixture failure from run 47632607354 without changing production trust policy. Windows validation reported 478 passes and 143 Linux skips out of 621. Linux verification and D.3.3 remain pending.
+
+
+## D.3.2-V.3C
+
+V.3C reviewed the scoped fixture correction and passed local validation. The corrective checkpoint awaits separate approval for publication and Linux verification. Production trust policy, deployment authorization and D.3.3 remain unchanged.
