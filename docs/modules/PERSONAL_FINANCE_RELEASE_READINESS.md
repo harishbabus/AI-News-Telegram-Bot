@@ -293,3 +293,13 @@ Run 47621976360 passed all 338 Finance tests on both runtimes with 100% Finance 
 ## D.2-V.4A.1
 
 V.4A.1 adds ten Linux candidate safety regressions. Linux verification of the corrective checkpoint remains pending.
+
+
+## D.2 closure and dependency preparation design
+
+Run 47623140886 passed 556 cases on each Linux runtime, including all Finance regressions. Finance production and entry-point coverage remained 100%. D.2 is accepted in its Linux scope. Dependency preparation is at design review, and production deployment remains unauthorized.
+
+
+## D.3.2-V.1A writer supervision
+
+The Finance runner uses the shared guard gate and returns preflight status 78 on recovery-required state. All 338 Finance tests passed locally. Linux runner behavior and production deployment remain pending.

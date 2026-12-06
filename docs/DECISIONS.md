@@ -101,3 +101,13 @@ D.2 review corrections retain the source-prepared schema v1 and Linux no-replace
 ## D.2-V.1B
 
 Require Git's no-lazy-fetch capability and deny all Git transports in exact-SHA source preparation. The subprocess wrapper sanitizes inherited Git overrides. Remote acquisition remains a separate deployment responsibility.
+
+
+## D.3.1 design review
+
+The [dependency environment contract](deployment/DEPENDENCY_ENVIRONMENT_DESIGN_AND_CONTRACT.md) elaborates ADR-035. Proposed implementation details, including schema v2 and the package install policy, await approval.
+
+
+## D.3.2-V.1A writer supervision
+
+Use a durably armed guard under the existing operations lock as the fail-closed fallback for dependency writers. Descriptor inheritance by itself is insufficient with explicit unlock, and writing a guard only after failure could leave the operation unprotected.

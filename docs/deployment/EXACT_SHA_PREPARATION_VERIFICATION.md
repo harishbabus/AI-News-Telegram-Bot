@@ -222,3 +222,25 @@ The next Linux target is 556 tests per runtime with zero skips, including 63 can
 ### Deferred verification
 
 Ownership mismatch under another UID, power-loss durability, shared-lock scan duration and additional non-critical CLI coverage remain unverified. Revisit unlock failure after successful publication during D.6/D.7 and before production deployment. Verify the Oracle VM Git capability during Phase 1.16.7. Production deployment remains unauthorized, D.2 remains unaccepted, and D.3 remains blocked.
+
+
+## D.2 final verification closure
+
+D.2 is accepted within its implementation and GitHub-hosted Linux verification scope at corrective checkpoint `083e8b8c4ffc40407aac22e4655622c67801fef3`. The evidence came from owner-supplied logs and reported workflow metadata for [Quality and Deployment Gate run 47623140886](https://github.com/harishbabus/AI-News-Telegram-Bot/actions/runs/47623140886), run 14, attempt 1, push to `validation/linux-runner-infrastructure`.
+
+| Metric | Python 3.12 | Python 3.14 |
+| --- | ---: | ---: |
+| Interpreter | 3.12.16 | 3.14.10 |
+| Git | 2.56.1 | 2.56.1 |
+| Collected / passed | 556 / 556 | 556 / 556 |
+| Failures / skips | 0 / 0 | 0 / 0 |
+| Overall statement coverage | 96% | 96% |
+| Candidate statements / covered / uncovered | 446 / 368 / 78 | 446 / 368 / 78 |
+| Candidate preparation coverage | 83% | 83% |
+| Personal Finance production coverage | 100% | 100% |
+| Shared Telegram transport coverage | 100% | 100% |
+| Finance entry-point coverage | 100% | 100% |
+
+Static quality, both dependency consistency checks, both Linux and Git capability checks, and both JUnit zero-skip gates passed. The deployment job was skipped. Legacy deployment and AI Daily Digest were not triggered by this push. Individual named output was unavailable. Both corrected cases and all ten safety cases are accepted by correlation with the complete passing test inventory, which included 63 candidate cases and 36 runner cases per runtime. Relative to failed run 47621976360, uncovered candidate statements fell from 95 to 78. Prior findings and evidence are preserved above.
+
+The Google GenAI and GitHub Actions deprecation warnings are non-blocking technical debt. Deferred checks remain ownership mismatch under a different UID, post-publication unlock semantics, power-loss durability, shared-lock scan duration, additional non-critical CLI coverage, and Oracle VM Git capability during Phase 1.16.7. This closure does not establish independent VM verification or authorize deployment.

@@ -225,6 +225,14 @@ runner_main() {
         _runner_preflight_failure "lock_acquisition"
     fi
 
+    # Check under the operations lock. Directory enumeration also detects
+    # dangling links and reports inspection errors instead of assuming absence.
+    local writer_guard
+    if ! writer_guard="$(find "$state_dir" -maxdepth 1 -name 'dependency-writer-inflight.json' -print 2>/dev/null)" ||
+        [[ -n "$writer_guard" ]]; then
+        _runner_preflight_failure "dependency_recovery_required"
+    fi
+
     trap '_runner_signal_handler INT' INT
     trap '_runner_signal_handler TERM' TERM
     trap '_runner_signal_handler HUP' HUP

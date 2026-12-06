@@ -224,3 +224,8 @@ The implementation sets `umask 077` for newly created operational directories/fi
 Linux-only offline tests cover both runner commands, exit statuses, log append/separation, spaces in paths, preflight, contention, lock reuse and identity, same-app/cross-app serialization, deployment-style lock contention, abrupt runner death with child descriptor inheritance, and signal forwarding. This Windows host lacks WSL, Bash, and flock, so the Linux tests and shell syntax could not be executed locally; they await the Ubuntu Actions matrix. No production deployment, VM/cron change, rollback, release directory, or application code change occurred. See [Application Runners and Operational Locking](APPLICATION_RUNNERS_AND_OPERATIONAL_LOCKING.md).
 
 The D.1 release directory and lifecycle proposal is recorded in [Release Layout and Lifecycle Contracts](RELEASE_LAYOUT_AND_LIFECYCLE.md). It elaborates the approved target architecture but does not implement or finalize paths, activation, rollback, or bootstrap migration.
+
+
+## D.3.1 design boundary
+
+The [dependency environment contract](DEPENDENCY_ENVIRONMENT_DESIGN_AND_CONTRACT.md) follows the approved release-specific environment model and supersedes this document's earlier environment reuse suggestion for unchanged manifests. Implementation awaits separate approval.

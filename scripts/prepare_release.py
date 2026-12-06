@@ -34,6 +34,7 @@ _FULL_SHA = re.compile(r"[0-9a-fA-F]{40}\Z")
 _RUNTIME_MANIFESTS = ("requirements.txt",)
 _METADATA_NAME = ".release.json"
 _LOCK_RELATIVE_PATH = Path("shared") / "state" / "operations.lock"
+_WRITER_GUARD_NAME = "dependency-writer-inflight.json"
 
 
 class PreparationError(Exception):
@@ -338,6 +339,16 @@ def _publication_lock(lock_path: Path, timeout: float) -> Iterator[None]:
                 raise PreparationError("lock_contention") from contention_error
             time.sleep(min(0.025, max(0.0, deadline - time.monotonic())))
         try:
+            # Every directory entry at this name blocks, including malformed
+            # files and dangling links. Never read or follow the guard.
+            try:
+                (lock_path.parent / _WRITER_GUARD_NAME).lstat()
+            except FileNotFoundError:
+                pass
+            except OSError:
+                raise PreparationError("dependency_recovery_required") from None
+            else:
+                raise PreparationError("dependency_recovery_required")
             yield
         finally:
             try:
@@ -355,6 +366,8 @@ def _validate_existing_release(
     tree_sha: str,
     entries: list[_TreeEntry],
     manifest_sha256: str | None,
+    *,
+    allow_attempt_venv: bool = False,
 ) -> bool:
     if release_path.is_symlink() or not release_path.is_dir():
         raise PreparationError("release_path_collision")
@@ -383,7 +396,13 @@ def _validate_existing_release(
     if type(metadata.get("schema_version")) is not int or metadata != expected:
         raise PreparationError("existing_release_metadata_mismatch")
     _check_owned_private_directory(release_path)
-    _verify_materialized_source(repository, release_path, entries, allow_metadata=True)
+    _verify_materialized_source(
+        repository,
+        release_path,
+        entries,
+        allow_metadata=True,
+        allow_attempt_venv=allow_attempt_venv,
+    )
     return True
 
 
@@ -411,6 +430,7 @@ def _verify_materialized_source(
     entries: list[_TreeEntry],
     *,
     allow_metadata: bool = False,
+    allow_attempt_venv: bool = False,
 ) -> None:
     expected = {entry.relative_path: entry for entry in entries}
     actual_files: set[str] = set()
@@ -422,6 +442,9 @@ def _verify_materialized_source(
             if path.is_symlink():
                 raise PreparationError("existing_release_symlink_unsupported")
             _check_existing_private_object(path, is_directory=True)
+            if allow_attempt_venv and base == source_root and name == ".venv":
+                directories.remove(name)
+                continue
             relative = path.relative_to(source_root).as_posix()
             actual_directories.add(relative)
         for name in filenames:

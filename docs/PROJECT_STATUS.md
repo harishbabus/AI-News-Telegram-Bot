@@ -412,3 +412,37 @@ D.2-V.4A corrects the two test issues from run 47621976360. Each Linux leg had 5
 ## D.2-V.4A.1
 
 V.4A.1 adds ten safety regressions for lock, publication, pointer, reuse and cleanup failures. Linux verification and D.2 acceptance remain pending.
+
+
+## D.2 closure and D.3.1 design
+
+D.2 is accepted in its GitHub Linux scope. Owner-supplied evidence for run 47623140886 established 556 passes with zero failures and skips per runtime. D.3.1A finalizes the proposed contract for review. D.3.2 implementation and production deployment require separate approval. See the [dependency environment contract](deployment/DEPENDENCY_ENVIRONMENT_DESIGN_AND_CONTRACT.md).
+
+## D.3.2 scoped environment bootstrap
+
+D.3.2 now verifies pristine exact-SHA releases and bootstraps a final-path environment inside the existing shared lock. Schema v1 remains unchanged and the environment is scoped to the current attempt. Local Windows validation passed. Linux runtime validation remains pending. D.3.3 and production deployment require separate approval.
+
+
+## D.3.2-V.1 safety review
+
+Windows validation remains provisional. The [implementation review](deployment/DEPENDENCY_PREPARATION_IMPLEMENTATION_REVIEW.md) found that a known writer can outlive shared lock ownership after failed termination. Corrective approval and Linux runtime verification remain pending before D.3.3.
+
+
+## D.3.2-V.1A writer supervision
+
+Writer supervision and guarded failure paths are implemented locally. Windows reports 476 passes and 136 Linux skips. Operational acceptance, Linux checkpoint publication and D.3.3 remain pending.
+
+
+## D.3.2-V.2 checkpoint blocked
+
+Final review reproduced a shared Bash runner guard bypass. No checkpoint was staged or committed. Linux verification and D.3.3 remain blocked.
+
+
+## D.3.2-V.2A local correction
+
+The shared runner guard bypass is locally corrected. Windows results remain 476 passed and 136 skipped. Linux verification and resumption of V.2 require separate approval.
+
+
+## D.3.2-V.2 resumed checkpoint
+
+V.2A is accepted locally and the V.2 checkpoint gate passed. Windows reported 476 passes and 136 Linux skips out of 612. Linux runtime acceptance and D.3.3 remain pending.

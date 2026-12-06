@@ -260,3 +260,28 @@ Run 47621976360 failed on both Linux runtimes with 544 passed, 2 failed and zero
 ## D.2-V.4A.1
 
 V.4A.1 adds ten Linux safety regressions. The next run must pass all 556 cases per runtime with zero skips, including 63 candidate and 36 runner cases.
+
+
+## D.2 accepted evidence
+
+Owner-supplied evidence from run 47623140886 confirmed 556 passes and zero skips per runtime, including all 63 candidate cases and 36 runner cases. See the [closure record](EXACT_SHA_PREPARATION_VERIFICATION.md#d2-final-verification-closure). Oracle VM verification remains pending.
+
+
+## D.3.2-V.1A writer supervision
+
+D.3.2-V.1A expects 612 cases per Linux runtime. Verify the new lock/guard behavior for source preparation, dependency preparation and both runners, interrupted process supervision, real surviving descendants, and cleanup. Historical D.2 evidence remains scoped to its accepted checkpoint.
+
+
+## D.3.2-V.2 checkpoint blocked
+
+The shared runner guard condition was shown to bypass a present guard in a synthetic Bash reproduction. Correct it under separate approval before publishing a Linux checkpoint. V.3 still targets 612 passes and zero skips per runtime.
+
+
+## D.3.2-V.2A local correction
+
+The shared runner conditional passed the complete isolated Git Bash truth table on Windows. Existing Linux guard and runner regressions remain unchanged. Linux verification still targets 612 passes per runtime with zero skips.
+
+
+## D.3.2-V.2 resumed checkpoint
+
+V.3 requires separately approved fast-forward publication of the exact local checkpoint to validation/linux-runner-infrastructure. Python 3.12 and 3.14 must each pass 612 cases with zero failures and zero skips, including both JUnit gates, static quality, dependency and Git capability checks, runner guard symlink cases and changed D.2 regressions. Production deployment must be skipped and main must remain unchanged.

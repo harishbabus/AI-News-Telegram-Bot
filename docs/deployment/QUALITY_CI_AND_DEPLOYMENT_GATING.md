@@ -139,3 +139,8 @@ Each required Linux regression leg checks for Git and emits JUnit XML alongside 
 ## D.2-V.1B
 
 V.1B adds git --no-lazy-fetch --version to the Linux capability preflight. Full regression execution and JUnit zero-skip enforcement remain required.
+
+
+## D.2 corrective verification closure
+
+Run 47623140886 passed both Linux legs and both JUnit gates. Deployment was skipped. See the [D.2 closure](EXACT_SHA_PREPARATION_VERIFICATION.md#d2-final-verification-closure). GitHub Actions and Google GenAI deprecation warnings remain non-blocking technical debt.

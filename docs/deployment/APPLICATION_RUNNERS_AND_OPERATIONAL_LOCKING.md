@@ -98,3 +98,8 @@ The follow-up commit was run by GitHub Actions as run `47421701973`; the run pag
 The owner supplied detailed evidence for [Quality and Deployment Gate run 47421701973](https://github.com/harishbabus/AI-News-Telegram-Bot/actions/runs/47421701973), commit 972bed5d9e03daa2e42230dcebc977649610331d. On GitHub-hosted Linux, Python 3.12.16 and 3.14.10 each collected and passed all 493 tests, with zero failures or skips; each executed all 36 Linux runner infrastructure cases. Both capability checks, dependency installation, and pip check passed. Static quality succeeded and deployment was skipped. Overall Python statement coverage was 97% on each matrix leg; this is not shell coverage. The detailed evidence was owner-supplied and reviewed, not independently retrieved from authenticated logs.
 
 Linux runner verification is **PASS** and Phase 1.16.6C is complete. This verifies the runners on GitHub-hosted Ubuntu only; it does not verify Oracle VM behavior, production deployment, scheduler migration, release switching, or rollback. The reported Google GenAI _UnionGenericAlias and Node.js punycode deprecation warnings are non-blocking technical debt. Production adoption checks listed above remain open.
+
+
+## D.3.2-V.1A writer supervision
+
+Both runners check for `dependency-writer-inflight.json` under the existing lock. Any object at that name or a directory inspection failure returns existing preflight status 78 without starting an application. The runner does not read, follow, or remove the entry. Lock wait and fd ownership remain unchanged.

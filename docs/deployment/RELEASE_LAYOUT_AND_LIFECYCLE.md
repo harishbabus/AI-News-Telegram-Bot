@@ -226,3 +226,13 @@ Source preparation validates the complete v1 metadata record and creates private
 ## D.2-V.1B
 
 Source preparation accepts locally complete promisor repositories. Required objects must already be available via the permitted local object database. Missing commits, trees or blobs fail locally. The orchestration host must pass the Git no-lazy-fetch capability check before adoption.
+
+
+## D.3.1 proposed dependency transition
+
+The [dependency environment contract](DEPENDENCY_ENVIRONMENT_DESIGN_AND_CONTRACT.md) proposes creation at the final release-local path and a strictly validated schema v2 record after successful preparation. D.2 v1 reuse stays restricted to pristine source-prepared releases. The active and previous environments remain protected.
+
+
+## D.3.2-V.1A writer supervision
+
+The stable state directory can contain `dependency-writer-inflight.json`. An abandoned or unresolved guard blocks ordinary operations under the same lock. A v1 release with incomplete `.venv` still requires explicit recovery. Later activation and rollback must honor the guard.

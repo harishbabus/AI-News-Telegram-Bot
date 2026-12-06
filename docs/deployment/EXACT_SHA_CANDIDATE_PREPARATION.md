@@ -140,3 +140,8 @@ Candidate materialization creates and checks each parent directory individually.
 ## D.2-V.1B
 
 All Git commands require --no-lazy-fetch and a subprocess environment that disables lazy fetching, transport access and interactive prompting. Prepare from complete local objects, including locally available objects in a partial clone. Missing objects and Git without the required option fail locally. No numeric version floor is assumed beyond the required capabilities.
+
+
+## D.2 acceptance and D.3 boundary
+
+D.2 is accepted in its [Linux verification scope](EXACT_SHA_PREPARATION_VERIFICATION.md#d2-final-verification-closure). Its strict v1 reuse contract remains in force. The [D.3.1 design](DEPENDENCY_ENVIRONMENT_DESIGN_AND_CONTRACT.md) proposes separate verification for approved operational artifacts.

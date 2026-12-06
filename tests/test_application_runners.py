@@ -677,3 +677,34 @@ def test_child_descriptor_keeps_lock_after_runner_is_killed(
         # The runner leader is deliberately killed while its fake child keeps
         # the inherited lock descriptor open. Clean only this test-owned group.
         _terminate_process_tree(runner, include_descendants=True)
+
+
+@pytest.mark.parametrize("application", ["ai_news", "personal_finance"])
+@pytest.mark.parametrize("kind", ["valid", "malformed", "symlink", "broad"])
+def test_writer_guard_blocks_both_runners_without_starting_application(
+    runner_environment: Callable[[str], dict[str, str]],
+    application: str,
+    kind: str,
+) -> None:
+    environment = runner_environment(application)
+    state = Path(environment["APP_STATE_DIR"])
+    state.mkdir(mode=0o700)
+    guard = state / "dependency-writer-inflight.json"
+    if kind == "symlink":
+        guard.symlink_to(state / "missing")
+    else:
+        guard.write_text(
+            '{"schema_version":1,"release_sha":"'
+            + "a" * 40
+            + '","attempt":".dependency-attempt-test",'
+            '"reason":"writer_termination_unconfirmed_if_abandoned"}'
+            if kind == "valid"
+            else "{"
+        )
+        guard.chmod(0o644 if kind == "broad" else 0o600)
+    before = guard.lstat()
+    completed = _run_runner(application, environment)
+    assert completed.returncode == 78
+    assert "category=dependency_recovery_required" in completed.stderr
+    assert not Path(environment["RUNNER_TEST_CAPTURE"]).exists()
+    assert guard.lstat().st_ino == before.st_ino

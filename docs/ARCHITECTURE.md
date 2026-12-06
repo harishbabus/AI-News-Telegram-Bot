@@ -805,3 +805,13 @@ The approved high-level deployment target uses versioned releases, per-release d
 ## D.2-V.1A
 
 D.2-V.1A validates each candidate parent and the exact source-prepared metadata schema on reuse. Linux verification of the publication and filesystem changes remains pending.
+
+
+## Proposed D.3.1 dependency preparation
+
+The [dependency environment contract](deployment/DEPENDENCY_ENVIRONMENT_DESIGN_AND_CONTRACT.md) proposes one final-path Python environment per eligible exact-SHA release, with release-bound evidence and separate application validation.
+
+
+## D.3.2-V.1A writer supervision
+
+Scoped dependency bootstrap uses a private live supervisor and the existing shared lock. A pre-armed persistent writer guard protects ordinary operations if the bootstrap cannot prove termination.

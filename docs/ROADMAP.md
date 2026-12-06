@@ -109,3 +109,37 @@ D.2-V.4A corrected the private-directory fixture and the shared permissions cate
 ## D.2-V.4A.1
 
 V.4A.1 expands the corrective checkpoint Linux target to 556 passes per runtime with zero skips. D.3 remains pending.
+
+
+## D.2 closure and D.3.1
+
+D.2 accepted after corrective run 47623140886. D.3.1A resolves the proposed install policy, lifecycle schema, budgets and implementation sequence. D.3.2 eligibility and final-path venv creation await explicit approval of the [dependency environment contract](deployment/DEPENDENCY_ENVIRONMENT_DESIGN_AND_CONTRACT.md).
+
+## D.3.2 local implementation
+
+Candidate eligibility and scoped final-path venv creation are implemented locally. Verify the real Linux cases on both supported interpreters before acceptance. Controlled package installation remains D.3.3 work.
+
+
+## D.3.2-V.1 review gate
+
+Review and approve a scoped correction for writer and lock lifetime before the next Linux checkpoint or D.3.3. See the [implementation review](deployment/DEPENDENCY_PREPARATION_IMPLEMENTATION_REVIEW.md).
+
+
+## D.3.2-V.1A writer supervision
+
+D.3.2-V.1A is ready for corrective review. A separately approved Linux checkpoint must verify all 612 tests per runtime before accepting the writer and lock correction. D.3.3 remains gated.
+
+
+## D.3.2-V.2 corrective review gate
+
+Correct the shared runner guard condition under separate approval, then repeat checkpoint review. V.3 publication remains a separate approval.
+
+
+## D.3.2-V.2A
+
+The narrow shared runner guard fix passed isolated Bash behavior checks on Windows. Resume checkpoint review only after approval. Linux verification and D.3.3 remain pending.
+
+
+## D.3.2-V.2 resumed checkpoint
+
+The next step is D.3.2-V.3 controlled validation branch publication and Linux runtime verification, subject to separate approval. Each runtime must pass all 612 cases with zero failures and zero skips. D.3.3 remains blocked.
