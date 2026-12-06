@@ -478,3 +478,25 @@ The temporary diagnostic now uses bounded, nonblocking, no-follow reads with des
 ## D.3.2-V.3E.2B
 
 Corrected temporary diagnostic configuration control flow after review found an uninitialized `fields` access for missing or non-regular `pyvenv.cfg`, which could suppress accumulated findings. Field checks now run only after successful parsing; missing, non-regular and incomplete reads are reported distinctly, with prior filesystem findings retained. Two portable inspector cases were added. Windows validation: diagnostic module 14 collected (4 passed, 10 Linux-only skipped); focused deployment 21 passed/143 skipped of 164; Finance 338 passed; full suite 482 passed/153 skipped of 635, zero failures. Ruff, Black, strict MyPy, pip check and diff checks pass. F2, safe-open Linux execution and F3/F4 Linux verification remain pending; D.3.2 is not accepted.
+
+
+## D.3.2-V.3F.1
+
+Hosted runs 47655823485 and 47655823567 on checkpoint `fb558322cba855349db858d352e21aede851a6db` failed overall. Static quality passed; production deployment was skipped. Both matrix runtimes reported Ubuntu 26.04.1 LTS/Git 2.56.1. All 14 temporary diagnostic cases and selected F3/F4 tests passed on both. Each full regression collected 635, passed 620, failed 15, and skipped zero; D.3.2 remains unaccepted.
+
+At the original V.3F.1 review, Python 3.12 evidence identified four owned mode-0777 activation files (`bin/activate`, `bin/Activate.ps1`, `bin/activate.fish`, `bin/activate.csh`) rejected at the writable-mode check. Production venv child umask is configured 0077. Local Python 3.14.5 `venv` source copies template modes after file creation, a plausible mechanism, but hosted template modes are not independently known. Python 3.14 rejected an unapproved symlink at the separate line-399 path; its exact diagnostic record was then unavailable and was recovered in V.3F.1A below. The original proposal was limited to mode normalization of the four explicitly observed attempt-owned files, under the live lock and writer guard, preserving the strict validator. Retain diagnostic evidence, then remove the three temporary diagnostic files in the permanent correction checkpoint. F2 remains unresolved; F3/F4 are accepted only for their selected test scope.
+
+
+## D.3.2-V.3F.1A
+
+Recovered Python 3.14 evidence identifies `bin/\U0001d70bthon` (U+1D70B MATHEMATICAL ITALIC SMALL PI), an owned mode-0777 symlink rejected at the strict unapproved-symlink check. Local Python 3.14.5 POSIX `venv` source intentionally creates this exact alias only on 3.14 with UTF-8 filesystem encoding. Proposed allowance is exact-name and runtime-gated, retaining selected-base/internal-fingerprint checks and rejecting any unrelated external target. Four mode-0777 activation files were also observed on both runtimes. Proposed normalization now rejects hard links and modifies only four exact files through verified descriptors. Proposed permanent additions: 20 cases, provisional final suite 641. Keep diagnostics until the permanent correction checkpoint records findings, then remove the three temporary files. F2 remains unresolved; implementation and Linux acceptance require separate approval.
+
+
+## D.3.2-V.3F.2
+
+Implemented attempt-scoped normalization of only the four observed activation files after supervised writer termination and identity recheck, under the operations lock and recovery guard. Verified directory-relative descriptors, no-follow/nonblocking file opens, ownership/type/single-link and identity checks precede `fchmod(stat.S_IMODE(mode) & ~0o022)`; the final validator stays strict. Added exact U+1D70B alias allowance gated by the selected base probe’s Python 3.14 version and UTF-8 filesystem encoding, retaining existing destination and fingerprint checks. Added 20 permanent tests (four portable, 16 Linux-only), for 641 permanent cases; combined collection with unchanged temporary diagnostics is 655. Windows validation: 486 passed, 169 skipped, zero failures; all 338 Finance tests passed; static checks passed. Linux implementation paths remain unverified. The temporary diagnostics describe the pre-correction contract and are not authoritative; remove them in V.3G. F2 and D.3.2 remain pending Linux verification.
+# D.3.2-V.3G corrective checkpoint status
+
+The permanent F2 correction and diagnostic removal are locally reviewed. Three temporary diagnostic files and their 14 temporary cases were removed; sanitized historical evidence from workflow runs 47655823485 and 47655823567 is preserved. The permanent suite now contains 641 cases. F3/F4 remain accepted only within their previously verified test scope.
+
+Post-removal Windows validation collected 641 tests: 482 passed, 159 platform skips, zero failures. All 338 Personal Finance tests passed. Static quality, dependency consistency, Python 3.12 grammar parsing, and diff checks passed. Linux verification is still required for the activation permissions and Python 3.14 U+1D70B alias behavior; F2 and D.3.2 are not finally accepted. No publication has occurred in this phase.

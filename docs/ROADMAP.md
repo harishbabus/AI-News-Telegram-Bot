@@ -175,3 +175,21 @@ The temporary diagnostic safe-read correction adds 12 safety cases (ten Linux-on
 ## D.3.2-V.3E.2B
 
 The temporary diagnostic now handles missing and non-regular `pyvenv.cfg` without uninitialized-field access and retains earlier filesystem findings. Two portable `_inspect_environment` cases were added. Windows validation: 635 collected, 482 passed, 153 Linux-only skips, zero failures; diagnostic module 4 passed/10 skipped; Finance 338 passed. Static checks and `pip check` passed. Linux diagnostic and safe-open tests, F2 resolution, F3/F4 verification, publication and D.3.2 acceptance remain pending separate approval.
+
+
+## D.3.2-V.3F.1
+
+Linux evidence confirms four owned mode-0777 activation scripts are rejected by Python 3.12 at the existing writable-bit check. The production child umask remains 0077; local venv source shows copied template modes can override it, but hosted template mode provenance is not directly observed. At the original V.3F.1 review, the Python 3.14 unapproved-symlink record was unavailable; it was recovered in V.3F.1A below. The original design normalized the four explicit activation leaves under the current attempt, shared lock and writer guard, using a verified file descriptor and removing only group/other write bits; it retained the strict validator. The original nine-test proposal was provisional. Preserve diagnostic findings and remove the three temporary diagnostic artifacts with the permanent correction checkpoint. F2 remains unresolved, D.3.2 remains unaccepted, and D.3.3 remains blocked.
+
+
+## D.3.2-V.3F.1A
+
+The recovered Python 3.14 record identifies the exact intentional alias `bin/\U0001d70bthon` (U+1D70B) rejected at the symlink allowlist branch; the resolved target remains unknown. Local Python 3.14.5 POSIX venv source conditionally creates it on 3.14/UTF-8 under `bin`. Proposed exact-name/runtime-gated allowance retains selected-base and internal-fingerprint checks and rejects all unrelated external targets. Normalize only the four observed activation scripts with descriptor-based `mode & ~0o022`, requiring owned regular single-link files and preserving compliant modes. The revised permanent test proposal is 20 cases and 641 total tests. F2 remains unresolved; D.3.2 and D.3.3 remain blocked pending implementation approval and Linux verification.
+
+
+## D.3.2-V.3F.2
+
+Implemented the narrow activation-script permission normalization under the live attempt, lock and writer guard, with descriptor identity, ownership, regular-file and single-link checks. The exact mode transform removes only group/other write. Added exact U+1D70B Python 3.14/UTF-8 alias eligibility from the selected interpreter probe while preserving existing destination and fingerprint validation. Twenty permanent cases were added (four portable; 16 Linux-only); permanent inventory is 641, or 655 with the unchanged 14 temporary diagnostics. Windows suite: 486 passed, 169 skipped, zero failures; Linux behavior remains unverified. Remove the temporary diagnostic helper, safety tests and workflow in D.3.2-V.3G. F2 and D.3.2 remain pending full Linux verification; D.3.3 remains blocked.
+# D.3.2-V.3G next gate
+
+The local corrective checkpoint removes the temporary diagnostic helper, tests, and workflow while preserving the 641-case permanent regression inventory and historical evidence. Next proposed activity: D.3.2-V.3H controlled publication of the reviewed corrective checkpoint and final Linux verification. Target each runtime (Python 3.12 and 3.14): 641 passed, zero failures, zero skips; static quality, dependency consistency, Linux/Git capabilities, and both JUnit zero-skip gates must pass. The production deployment job must remain skipped. These outcomes are pending; D.3.2 and D.3.3 remain blocked pending evidence review and approval.

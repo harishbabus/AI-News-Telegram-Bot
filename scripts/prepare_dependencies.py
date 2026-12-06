@@ -34,8 +34,13 @@ print(json.dumps(dict(
     ensurepip=importlib.util.find_spec('ensurepip') is not None,
     pip=spec.origin if spec else None,
     purelib=sysconfig.get_path('purelib'), platlib=sysconfig.get_path('platlib'),
+    filesystem_encoding=sys.getfilesystemencoding(),
 )))
 """
+
+_ACTIVATION_SCRIPT_NAMES = frozenset(
+    {"activate", "Activate.ps1", "activate.fish", "activate.csh"}
+)
 
 
 @dataclass(frozen=True)
@@ -356,12 +361,129 @@ def _base_version(
         not isinstance(probe.get("prefix"), str)
         or probe["prefix"] != probe.get("base_prefix")
         or not isinstance(probe.get("abi"), str)
+        or not isinstance(probe.get("filesystem_encoding"), str)
     ):
         raise PreparationError("base_python_identity_invalid")
     if probe.get("venv") is not True or probe.get("ensurepip") is not True:
         raise PreparationError("base_python_bootstrap_unavailable")
     major, minor, patch = version
     return int(major), int(minor), int(patch)
+
+
+def _interpreter_aliases(
+    version: tuple[int, int, int], base_probe: dict[str, object]
+) -> set[str]:
+    aliases = {"python", "python3", f"python{version[0]}.{version[1]}"}
+    if version[:2] == (3, 14) and base_probe.get("filesystem_encoding") == "utf-8":
+        aliases.add("\U0001d70bthon")
+    return aliases
+
+
+def _normalize_activation_scripts(environment: Path, created: os.stat_result) -> None:
+    """Remove group/other write bits from the four known venv activation files."""
+    directory_flag = getattr(os, "O_DIRECTORY", None)
+    nofollow_flag = getattr(os, "O_NOFOLLOW", None)
+    nonblock_flag = getattr(os, "O_NONBLOCK", None)
+    if (
+        os.name != "posix"
+        or not isinstance(directory_flag, int)
+        or not isinstance(nofollow_flag, int)
+        or not isinstance(nonblock_flag, int)
+    ):
+        raise PreparationError("environment_normalization_unavailable")
+    if (
+        not callable(getattr(os, "fchmod", None))
+        or os.open not in os.supports_dir_fd
+        or os.stat not in os.supports_dir_fd
+        or os.stat not in os.supports_follow_symlinks
+    ):
+        raise PreparationError("environment_normalization_unavailable")
+
+    cloexec = getattr(os, "O_CLOEXEC", 0)
+    directory_flags = os.O_RDONLY | directory_flag | nofollow_flag | cloexec
+    file_flags = os.O_RDONLY | nofollow_flag | nonblock_flag | cloexec
+    uid = source._effective_uid()
+    root_fd = -1
+    bin_fd = -1
+    try:
+        root_info = environment.lstat()
+        if (
+            (root_info.st_dev, root_info.st_ino) != (created.st_dev, created.st_ino)
+            or root_info.st_uid != uid
+            or not stat.S_ISDIR(root_info.st_mode)
+            or stat.S_IMODE(root_info.st_mode) & 0o077
+        ):
+            raise PreparationError("environment_path_unsafe")
+        root_fd = os.open(environment, directory_flags)
+        opened_root = os.fstat(root_fd)
+        if (
+            (opened_root.st_dev, opened_root.st_ino) != (created.st_dev, created.st_ino)
+            or opened_root.st_uid != uid
+            or not stat.S_ISDIR(opened_root.st_mode)
+        ):
+            raise PreparationError("environment_path_unsafe")
+
+        bin_info = os.stat("bin", dir_fd=root_fd, follow_symlinks=False)
+        if (
+            bin_info.st_uid != uid
+            or stat.S_IMODE(bin_info.st_mode) & 0o022
+            or not stat.S_ISDIR(bin_info.st_mode)
+        ):
+            raise PreparationError("environment_path_unsafe")
+        bin_fd = os.open("bin", directory_flags, dir_fd=root_fd)
+        opened_bin = os.fstat(bin_fd)
+        if (
+            (opened_bin.st_dev, opened_bin.st_ino) != (bin_info.st_dev, bin_info.st_ino)
+            or opened_bin.st_uid != uid
+            or not stat.S_ISDIR(opened_bin.st_mode)
+        ):
+            raise PreparationError("environment_path_unsafe")
+
+        for name in sorted(_ACTIVATION_SCRIPT_NAMES):
+            try:
+                entry = os.stat(name, dir_fd=bin_fd, follow_symlinks=False)
+            except FileNotFoundError:
+                continue
+            if (
+                not stat.S_ISREG(entry.st_mode)
+                or entry.st_uid != uid
+                or entry.st_nlink != 1
+            ):
+                raise PreparationError("environment_path_unsafe")
+            fd = os.open(name, file_flags, dir_fd=bin_fd)
+            try:
+                opened = os.fstat(fd)
+                if (
+                    (opened.st_dev, opened.st_ino) != (entry.st_dev, entry.st_ino)
+                    or not stat.S_ISREG(opened.st_mode)
+                    or opened.st_uid != uid
+                    or opened.st_nlink != 1
+                ):
+                    raise PreparationError("environment_path_unsafe")
+                old_mode = stat.S_IMODE(opened.st_mode)
+                new_mode = old_mode & ~0o022
+                if new_mode != old_mode:
+                    os.fchmod(fd, new_mode)
+                    updated = os.fstat(fd)
+                    if (
+                        (updated.st_dev, updated.st_ino)
+                        != (opened.st_dev, opened.st_ino)
+                        or updated.st_uid != uid
+                        or updated.st_nlink != 1
+                        or stat.S_IMODE(updated.st_mode) != new_mode
+                    ):
+                        raise PreparationError("environment_normalization_failed")
+            finally:
+                os.close(fd)
+    except PreparationError:
+        raise
+    except OSError:
+        raise PreparationError("environment_normalization_failed") from None
+    finally:
+        if bin_fd >= 0:
+            os.close(bin_fd)
+        if root_fd >= 0:
+            os.close(root_fd)
 
 
 def _check_environment(
@@ -374,7 +496,7 @@ def _check_environment(
 ) -> Path:
     executable = environment / "bin" / "python"
     cfg = environment / "pyvenv.cfg"
-    aliases = {"python", "python3", f"python{version[0]}.{version[1]}"}
+    aliases = _interpreter_aliases(version, base_probe)
     try:
         source._check_owned_private_directory(environment)
         for path in environment.rglob("*"):
@@ -433,7 +555,13 @@ def _check_environment(
         raise PreparationError("environment_prefix_invalid")
     if any(
         probe.get(key) != base_probe[key]
-        for key in ("version", "implementation", "abi", "releaselevel")
+        for key in (
+            "version",
+            "implementation",
+            "abi",
+            "releaselevel",
+            "filesystem_encoding",
+        )
     ):
         raise PreparationError("environment_python_identity_invalid")
     for key in ("purelib", "platlib", "pip"):
@@ -535,6 +663,11 @@ def dependency_preparation(
                             raise PreparationError(
                                 "environment_cleanup_recovery_required"
                             )
+                        if interruption.pending:
+                            raise PreparationError("dependency_attempt_interrupted")
+                        _normalize_activation_scripts(env, created)
+                        if interruption.pending:
+                            raise PreparationError("dependency_attempt_interrupted")
                         executable = _check_environment(
                             env, base, digest, probe, version, supervisor
                         )

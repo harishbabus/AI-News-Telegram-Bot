@@ -17,6 +17,7 @@ from typing import Any
 import pytest
 
 from scripts import prepare_dependencies as deps
+from scripts import prepare_release as release_module
 from scripts.prepare_release import PreparationError, prepare_release
 from tests.git_fixture import git, snapshot_repository
 
@@ -182,6 +183,286 @@ def test_actual_interpreter_trust_validator_checks_path_entries(
                 executable,
                 hashlib.sha256(contents).hexdigest(),
             )
+
+
+def test_exact_interpreter_alias_requires_python_314() -> None:
+    base_probe: dict[str, object] = {"filesystem_encoding": "utf-8"}
+    assert "\U0001d70bthon" not in deps._interpreter_aliases((3, 12, 9), base_probe)
+
+
+def test_exact_interpreter_alias_requires_utf8_filesystem_encoding() -> None:
+    assert "\U0001d70bthon" not in deps._interpreter_aliases(
+        (3, 14, 5), {"filesystem_encoding": "ascii"}
+    )
+
+
+@pytest.mark.parametrize("lookalike", ["\u03c0thon", "pithon"])
+def test_interpreter_alias_lookalikes_remain_unapproved(lookalike: str) -> None:
+    aliases = deps._interpreter_aliases((3, 14, 5), {"filesystem_encoding": "utf-8"})
+    assert "\U0001d70bthon" in aliases
+    assert lookalike not in aliases
+
+
+def _environment_validation_fixture(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    version: tuple[int, int, int] = (3, 14, 5),
+    encoding: str = "utf-8",
+) -> tuple[Path, Path, str, dict[str, object], deps._WriterSupervisor]:
+    base = Path(getattr(sys, "_base_executable", sys.executable)).resolve()
+    digest = hashlib.sha256(base.read_bytes()).hexdigest()
+    environment = tmp_path / "environment"
+    environment.mkdir(mode=0o700)
+    environment.chmod(0o700)
+    bin_path = environment / "bin"
+    bin_path.mkdir(mode=0o700)
+    bin_path.chmod(0o700)
+    (environment / "lib").mkdir(mode=0o700)
+    config = environment / "pyvenv.cfg"
+    config.write_text(
+        f"home = {base.parent}\ninclude-system-site-packages = false\n",
+        encoding="utf-8",
+    )
+    config.chmod(0o600)
+    for name in ("python", "python3", f"python{version[0]}.{version[1]}"):
+        (bin_path / name).symlink_to(base)
+    base_probe: dict[str, object] = {
+        "version": list(version),
+        "implementation": "cpython",
+        "releaselevel": "final",
+        "prefix": str(base.parent),
+        "base_prefix": str(base.parent),
+        "abi": "synthetic-abi",
+        "filesystem_encoding": encoding,
+        "venv": True,
+        "ensurepip": True,
+    }
+    environment_probe: dict[str, object] = {
+        **base_probe,
+        "prefix": str(environment),
+        "base_prefix": str(base.parent),
+        "purelib": str(environment / "lib" / "site-packages"),
+        "platlib": str(environment / "lib" / "site-packages"),
+        "pip": str(environment / "lib" / "site-packages" / "pip.py"),
+    }
+    monkeypatch.setattr(deps, "_probe", lambda *args: environment_probe)
+    supervisor = deps._WriterSupervisor(tmp_path, base, deps._Interruption())
+    monkeypatch.setattr(supervisor, "run", lambda *args, **kwargs: b"")
+    return environment, base, digest, base_probe, supervisor
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="POSIX venv symlink contract")
+def test_exact_unicode_interpreter_alias_to_selected_base_is_allowed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    environment, base, digest, probe, supervisor = _environment_validation_fixture(
+        tmp_path, monkeypatch
+    )
+    (environment / "bin" / "\U0001d70bthon").symlink_to(base)
+    assert (
+        deps._check_environment(
+            environment, base, digest, probe, (3, 14, 5), supervisor
+        )
+        == environment / "bin" / "python"
+    )
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="POSIX venv symlink contract")
+@pytest.mark.parametrize(
+    "destination", ["external", "dangling", "loop", "bad-internal"]
+)
+def test_unicode_interpreter_alias_rejects_unapproved_destinations(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    destination: str,
+) -> None:
+    environment, base, digest, probe, supervisor = _environment_validation_fixture(
+        tmp_path, monkeypatch
+    )
+    alias = environment / "bin" / "\U0001d70bthon"
+    if destination == "external":
+        target = tmp_path / "unrelated-python"
+        target.write_bytes(b"unrelated executable")
+        target.chmod(0o700)
+        alias.symlink_to(target)
+    elif destination == "dangling":
+        alias.symlink_to(tmp_path / "missing-python")
+    elif destination == "loop":
+        alias.symlink_to(alias.name)
+    else:
+        internal = environment / "bin" / "python3.14"
+        internal.unlink()
+        internal.write_bytes(b"not the selected base interpreter")
+        internal.chmod(0o700)
+        alias.symlink_to(internal.name)
+    with pytest.raises(PreparationError):
+        deps._check_environment(
+            environment, base, digest, probe, (3, 14, 5), supervisor
+        )
+
+
+@pytest.mark.skipif(
+    sys.platform != "linux", reason="POSIX descriptor-relative operations"
+)
+@pytest.mark.parametrize(
+    ("name", "old_mode", "expected_mode"),
+    [
+        ("activate", 0o777, 0o755),
+        ("Activate.ps1", 0o777, 0o755),
+        ("activate.fish", 0o777, 0o755),
+        ("activate.csh", 0o777, 0o755),
+    ],
+)
+def test_activation_normalization_removes_only_group_and_other_write(
+    tmp_path: Path, name: str, old_mode: int, expected_mode: int
+) -> None:
+    environment = tmp_path / "environment"
+    environment.mkdir(mode=0o700)
+    environment.chmod(0o700)
+    bin_path = environment / "bin"
+    bin_path.mkdir(mode=0o700)
+    bin_path.chmod(0o700)
+    target = bin_path / name
+    target.write_bytes(b"synthetic activation script")
+    target.chmod(old_mode)
+    created = environment.lstat()
+
+    deps._normalize_activation_scripts(environment, created)
+
+    mode = stat.S_IMODE(target.stat().st_mode)
+    assert mode == expected_mode
+    assert mode & 0o700 == old_mode & 0o700
+    assert mode & 0o111 == old_mode & 0o111
+
+
+@pytest.mark.skipif(
+    sys.platform != "linux", reason="POSIX descriptor-relative operations"
+)
+def test_compliant_activation_script_is_not_chmodded(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    environment = tmp_path / "environment"
+    environment.mkdir(mode=0o700)
+    environment.chmod(0o700)
+    bin_path = environment / "bin"
+    bin_path.mkdir(mode=0o700)
+    target = bin_path / "activate"
+    target.write_bytes(b"activation")
+    target.chmod(0o755)
+    created = environment.lstat()
+
+    def unexpected_chmod(*args: object) -> None:
+        pytest.fail("compliant file was unnecessarily chmodded")
+
+    monkeypatch.setattr(os, "fchmod", unexpected_chmod, raising=False)
+    deps._normalize_activation_scripts(environment, created)
+    assert stat.S_IMODE(target.stat().st_mode) == 0o755
+
+
+@pytest.mark.skipif(
+    sys.platform != "linux", reason="POSIX descriptor-relative operations"
+)
+def test_activation_normalization_rejects_owner_mismatch(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    environment = tmp_path / "environment"
+    environment.mkdir(mode=0o700)
+    environment.chmod(0o700)
+    bin_path = environment / "bin"
+    bin_path.mkdir(mode=0o700)
+    target = bin_path / "activate"
+    target.write_bytes(b"activation")
+    target.chmod(0o777)
+    created = environment.lstat()
+    real_stat = os.stat
+
+    def wrong_owner(path: Any, *args: Any, **kwargs: Any) -> os.stat_result:
+        info = real_stat(path, *args, **kwargs)
+        if path == "activate" and kwargs.get("dir_fd") is not None:
+            values = list(info)
+            values[4] = info.st_uid + 1
+            return os.stat_result(values)
+        return info
+
+    monkeypatch.setattr(os, "stat", wrong_owner)
+    monkeypatch.setattr(os, "supports_dir_fd", {*os.supports_dir_fd, wrong_owner})
+    monkeypatch.setattr(
+        os,
+        "supports_follow_symlinks",
+        {*os.supports_follow_symlinks, wrong_owner},
+    )
+    with pytest.raises(PreparationError, match="^environment_path_unsafe$"):
+        deps._normalize_activation_scripts(environment, created)
+
+
+@pytest.mark.skipif(
+    sys.platform != "linux", reason="POSIX descriptor-relative operations"
+)
+@pytest.mark.parametrize("entry_type", ["symlink", "fifo", "hardlink"])
+def test_activation_normalization_rejects_unsafe_entries(
+    tmp_path: Path, entry_type: str
+) -> None:
+    environment = tmp_path / "environment"
+    environment.mkdir(mode=0o700)
+    environment.chmod(0o700)
+    bin_path = environment / "bin"
+    bin_path.mkdir(mode=0o700)
+    target = bin_path / "activate"
+    outside = tmp_path / "outside"
+    outside.write_bytes(b"outside")
+    outside.chmod(0o700)
+    if entry_type == "symlink":
+        target.symlink_to(outside)
+    elif entry_type == "fifo":
+        getattr(os, "mkfifo")(target)
+    else:
+        os.link(outside, target)
+        outside.chmod(0o777)
+    created = environment.lstat()
+    with pytest.raises(PreparationError, match="^environment_path_unsafe$"):
+        deps._normalize_activation_scripts(environment, created)
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="POSIX environment validation")
+def test_unrelated_unsafe_environment_file_remains_rejected(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    environment, base, digest, probe, supervisor = _environment_validation_fixture(
+        tmp_path, monkeypatch, version=(3, 12, 9)
+    )
+    unrelated = environment / "bin" / "unrelated"
+    unrelated.write_bytes(b"not an activation script")
+    unrelated.chmod(0o666)
+    deps._normalize_activation_scripts(environment, environment.lstat())
+    with pytest.raises(PreparationError, match="^environment_path_unsafe$"):
+        deps._check_environment(
+            environment, base, digest, probe, (3, 12, 9), supervisor
+        )
+
+
+@_LINUX
+def test_activation_normalization_failure_cleans_only_attempt_environment(
+    candidate: tuple[Path, Path, str],
+    attempt: Callable[..., AbstractContextManager[deps.DependencyAttempt]],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    root, _, sha = candidate
+    release = root / "releases" / sha
+    metadata_before = (release / ".release.json").read_bytes()
+    state = root / "shared" / "state"
+    guard = state / release_module._WRITER_GUARD_NAME
+
+    def fail_normalization(environment: Path, created: os.stat_result) -> None:
+        raise PreparationError("environment_normalization_failed")
+
+    monkeypatch.setattr(deps, "_normalize_activation_scripts", fail_normalization)
+    with pytest.raises(PreparationError, match="^environment_normalization_failed$"):
+        with attempt():
+            pytest.fail("attempt yielded after normalization failed")
+    assert not (release / ".venv").exists()
+    assert not guard.exists()
+    assert (release / ".release.json").read_bytes() == metadata_before
 
 
 @_LINUX
