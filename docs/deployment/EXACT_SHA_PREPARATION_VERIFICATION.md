@@ -182,3 +182,43 @@ The exact proposed scope remains Section 12's 16 paths plus .github/workflows/qu
 Windows Git 2.55.0.windows.2 passed the no-lazy-fetch capability check and the transport sentinel regressions. GitHub-hosted Linux verification remains pending. Oracle VM Git capability verification is mandatory during Phase 1.16.7 before deployment adoption.
 
 Local checkpoint validation collected 546 tests with 470 passing and 76 Linux cases skipped. The workflow's JUnit check accepted zero skips and rejected a skip, a missing report and malformed XML. Workflow review was static because actionlint was unavailable. V.3 publication requires separate approval. D.2 acceptance and D.3 remain pending.
+
+
+## D.2-V.4A
+
+Run 47621976360 (run 13, attempt 1) tested published checkpoint `68f16f4ec4153465610a7d9674be58784467961c`. Python 3.12.16 and 3.14.10 each collected 546 tests with 544 passing, 2 failing and zero skips. Runtime was 12.04 and 12.50 seconds respectively. Each passed 51 of 53 candidate cases, all 36 runner cases, all 338 Finance cases and all 85 original AI News regressions. Static quality, dependency installation, pip check, Linux and Git capability checks passed. Deployment was skipped. Pytest generated JUnit XML and exited 1. Bash stopped before the zero-skip command. Python 3.14 reported the existing Google GenAI deprecation warning.
+
+F1, `test_existing_inconsistent_release_is_rejected_and_preserved`, expected `existing_release_metadata_invalid` and received `operational_directory_permissions`. Implicit mkdir created the releases parent with broad permissions. Preparation validates that parent before inspecting metadata. The fixture now explicitly creates private directories and sentinel files, retains missing metadata, and checks retained contents, unrelated release preservation and staging cleanup.
+
+F2, `test_rejects_existing_broad_deployment_root_permissions`, expected `deployment_root_permissions` and received `operational_directory_permissions`. The root delegates to the same private-directory validator as other operational paths. No documented root-specific category was found. The assertion now checks the exact shared category and verifies the unsafe root remains empty and mode 0755.
+
+### Coverage assessment for the published checkpoint
+
+Both Linux runtimes reported 95% overall, 100% Personal Finance production, 100% shared Telegram transport and 79% candidate preparation statement coverage (446 statements, 95 missing). These are historical measurements. The following ranges refer to published source.
+
+| Priority | Published ranges | Behavior and evidence |
+| --- | --- | --- |
+| HIGH | 313?314, 318, 321, 323, 331?334, 345?346 | Lock open, inode type/owner/mode, interrupted or failed acquisition and failed unlock. Contention and concurrent callers passed, but do not exercise invalid lock files or operational flock errors. |
+| HIGH | 360, 364, 366?369, 371, 423, 430, 436, 438, 446, 456, 458, 464?465, 470, 473, 475 | Release path collisions, unreadable or malformed metadata, unsafe existing tree entries and layout/content/mode/ownership failures. Strict field validation and existing-release protection have passing examples. The missing-metadata fixture needs Linux revalidation. |
+| HIGH | 484, 498, 508, 511?512, 518, 547, 586?587 | Missing rename primitive, non-collision rename failure, invalid pointers, cross-device layout and cleanup failure. The actual destination race and normal restricted cleanup passed; these error paths need separate evidence. |
+| MEDIUM | 88?91, 106, 112, 116?117, 119, 122, 187?188, 197, 203, 207, 210, 227, 231?232, 243 | Git launch/timeout, repository validation, tree parsing and identity edge cases, and absent dependency manifest. Exact SHA and promised-object isolation have successful independent coverage. |
+| MEDIUM | 133?134, 138, 149, 157, 166?167, 171, 276?277, 292?293, 299?300, 306, 308, 480, 532, 551?552 | Root, ownership and filesystem setup defenses, I/O error translation, metadata temporary-file cleanup, invalid lock settings and platform checks. Unsafe roots, ordinary source failure cleanup and injected metadata failure were exercised through other paths. |
+| MEDIUM / LOW | 591?621, 625 | CLI argument parsing, reporting and exit status. The subprocess tests exercise success and sanitized failure even though the reported coverage did not credit those lines. CLI contention exit 75 remains a targeted follow-up. |
+| DEFERRED | Outside this module | Crash durability, activation and rollback remain later deployment work. |
+
+Request separate approval for focused Linux fault-injection tests before production adoption: reject a symlink or broad-mode lock without altering shared state, inject a non-collision rename failure and verify prior releases and pointers are preserved, and simulate owned staging cleanup or unlock failure to verify the reported state and subsequent lock acquisition. For release integrity, prioritize a tampered executable mode and an invalid pointer. These target failure semantics that the passing contention and destination collision tests cannot establish.
+
+Only the two existing tests were corrected. The next Linux run must pass all 546 cases with zero skips on each runtime, reach the JUnit gate, record coverage and skip deployment. Oracle VM Git compatibility remains pending. D.2 remains unaccepted.
+
+
+## D.2-V.4A.1
+
+Added ten Linux cases through the public preparation interface. A symlink lock, directory lock and broad-mode lock exercise real filesystem validation. An injected flock EIO distinguishes an operational error from contention and checks that the descriptor closes. A renameat2 EIO exercises non-collision publication failure with no fallback. A regular, external or dangling previous pointer is preserved and rejected. Reuse rejects a broad-mode tracked file without repair. An injected staging cleanup EACCES verifies the reported category, that only the owned candidate was targeted, and that unrelated staging and prior releases survive. The test removes the retained candidate after restoring the actual cleanup function.
+
+Each case checks preserved release and shared file contents, lock identity and mode, pointer targets, and the absence of an unexpected publication. Injected diagnostics stay out of the public error string. Ownership mismatch requiring another UID, failed unlock after successful publication, and later activation or rollback behavior remain outside this batch.
+
+The next Linux target is 556 tests per runtime with zero skips, including 63 candidate and 36 runner cases. The ten new Linux cases require runtime evidence. No coverage threshold was added.
+
+### Deferred verification
+
+Ownership mismatch under another UID, power-loss durability, shared-lock scan duration and additional non-critical CLI coverage remain unverified. Revisit unlock failure after successful publication during D.6/D.7 and before production deployment. Verify the Oracle VM Git capability during Phase 1.16.7. Production deployment remains unauthorized, D.2 remains unaccepted, and D.3 remains blocked.

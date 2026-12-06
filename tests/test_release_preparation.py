@@ -255,15 +255,27 @@ def test_existing_inconsistent_release_is_rejected_and_preserved(
     synthetic_repository: tuple[Path, str, str],
 ) -> None:
     repository, _, latest_sha = synthetic_repository
-    release = deployment_root / "releases" / latest_sha
-    release.mkdir(parents=True)
+    releases = deployment_root / "releases"
+    release = releases / latest_sha
+    unrelated = releases / "unrelated"
+    for directory in (releases, release, unrelated):
+        directory.mkdir(mode=0o700)
+        directory.chmod(0o700)
     sentinel = release / "unknown-state.txt"
     sentinel.write_text("preserve", encoding="utf-8")
+    sentinel.chmod(0o600)
+    unrelated_sentinel = unrelated / "keep.txt"
+    unrelated_sentinel.write_bytes(b"unrelated")
+    unrelated_sentinel.chmod(0o600)
+    before = snapshot_repository(releases)
 
-    with pytest.raises(PreparationError, match="existing_release_metadata_invalid"):
+    with pytest.raises(PreparationError, match="^existing_release_metadata_invalid$"):
         _prepare(deployment_root, repository, latest_sha)
 
-    assert sentinel.read_text() == "preserve"
+    assert snapshot_repository(releases) == before
+    assert not (release / ".release.json").exists()
+    assert set(releases.iterdir()) == {release, unrelated}
+    assert list((deployment_root / "staging").iterdir()) == []
 
 
 @pytest.mark.skipif(
@@ -383,9 +395,10 @@ def test_rejects_existing_broad_deployment_root_permissions(
     root.mkdir(mode=0o755)
     root.chmod(0o755)
 
-    with pytest.raises(PreparationError, match="deployment_root_permissions"):
+    with pytest.raises(PreparationError, match="^operational_directory_permissions$"):
         prepare_release(root, repository, latest_sha)
     assert root.stat().st_mode & 0o777 == 0o755
+    assert list(root.iterdir()) == []
 
 
 @pytest.mark.skipif(
@@ -715,3 +728,137 @@ def test_promisor_preparation_preserves_existing_release_on_missing_blob(
     assert list((deployment_root / "staging").iterdir()) == []
     for name in ("current", "previous"):
         assert (deployment_root / name).readlink() == result.release_path
+
+
+@pytest.mark.skipif(not GIT_AVAILABLE, reason="Synthetic Git tests require Git.")
+@pytest.mark.parametrize(
+    ("fault", "category"),
+    [
+        ("symlink-lock", "operational_lock_unavailable"),
+        ("directory-lock", "operational_lock_unavailable"),
+        ("broad-lock", "operational_lock_permissions"),
+        ("flock-error", "operational_lock_failed"),
+        ("rename-error", "candidate_publication_failed"),
+        ("regular-pointer", "release_pointer_not_symlink"),
+        ("outside-pointer", "release_pointer_target_invalid"),
+        ("broken-pointer", "release_pointer_broken"),
+        ("tampered-mode", "existing_release_permissions"),
+        ("cleanup-error", "temporary_cleanup_failed"),
+    ],
+)
+def test_candidate_failure_preserves_operational_state(
+    deployment_root: Path,
+    synthetic_repository: tuple[Path, str, str],
+    monkeypatch: pytest.MonkeyPatch,
+    fault: str,
+    category: str,
+) -> None:
+    import ctypes
+    import errno
+    from types import SimpleNamespace
+
+    repository, first_sha, sha = synthetic_repository
+    root = deployment_root
+    prior = root / "releases" / first_sha
+    assert _prepare(root, repository, first_sha).release_path == prior
+    for name in ("current", "previous"):
+        (root / name).symlink_to(prior, target_is_directory=True)
+    shared = root / "shared"
+    lock = shared / "state" / "operations.lock"
+    sentinel = shared / "unrelated"
+    sentinel.write_bytes(b"preserve synthetic state")
+    staging = root / "staging"
+    stale = staging / "unrelated"
+    stale.mkdir(mode=0o700)
+    (stale / "keep").write_bytes(b"preserve unrelated staging")
+    target_sha = sha
+    tampered = prior / "app" / "main.py"
+    cleanup_attempts: list[Path] = []
+    acquired_descriptors: list[int] = []
+
+    if fault == "symlink-lock":
+        lock.unlink()
+        lock.symlink_to(sentinel)
+    elif fault == "directory-lock":
+        lock.unlink()
+        lock.mkdir(mode=0o700)
+    elif fault == "broad-lock":
+        lock.chmod(0o644)
+    elif fault.startswith(("regular-", "outside-", "broken-")):
+        pointer = root / "previous"
+        pointer.unlink()
+        if fault == "regular-pointer":
+            pointer.write_bytes(b"unexpected pointer")
+        elif fault == "outside-pointer":
+            pointer.symlink_to(shared, target_is_directory=True)
+        else:
+            pointer.symlink_to(root / "releases" / ("a" * 40), target_is_directory=True)
+    elif fault == "tampered-mode":
+        (root / "current").unlink()
+        (root / "previous").unlink()
+        target_sha = first_sha
+        tampered.chmod(0o644)
+
+    def links() -> dict[str, Path]:
+        return {
+            path.name: path.readlink()
+            for path in (root / "current", root / "previous", lock)
+            if path.is_symlink()
+        }
+
+    before = snapshot_repository(root)
+    before_links = links()
+    lock_before = lock.lstat()
+    with monkeypatch.context() as patch:
+        if fault == "flock-error":
+            fcntl = importlib.import_module("fcntl")
+
+            def fail_flock(fd: int, operation: int) -> None:
+                assert operation == fcntl.LOCK_EX | fcntl.LOCK_NB
+                acquired_descriptors.append(fd)
+                raise OSError(errno.EIO, "synthetic-private-diagnostic")
+
+            patch.setattr(fcntl, "flock", fail_flock)
+        elif fault in {"rename-error", "cleanup-error"}:
+
+            def fail_rename(*args: object) -> int:
+                ctypes.set_errno(errno.EIO)
+                return -1
+
+            patch.setattr(
+                ctypes,
+                "CDLL",
+                lambda *args, **kwargs: SimpleNamespace(renameat2=fail_rename),
+            )
+            if fault == "cleanup-error":
+
+                def fail_cleanup(path: Path) -> None:
+                    cleanup_attempts.append(path)
+                    raise OSError(errno.EACCES, "synthetic-private-diagnostic")
+
+                patch.setattr(shutil, "rmtree", fail_cleanup)
+
+        with pytest.raises(PreparationError, match=f"^{category}$") as failure:
+            _prepare(root, repository, target_sha)
+
+    assert "synthetic-private-diagnostic" not in str(failure.value)
+    assert str(root) not in str(failure.value)
+    assert links() == before_links
+    assert lock.lstat().st_ino == lock_before.st_ino
+    assert lock.lstat().st_mode == lock_before.st_mode
+    if acquired_descriptors:
+        assert len(acquired_descriptors) == 1
+        with pytest.raises(OSError) as closed:
+            os.fstat(acquired_descriptors[0])
+        assert closed.value.errno == errno.EBADF
+    if fault == "cleanup-error":
+        assert len(cleanup_attempts) == 1
+        owned = cleanup_attempts[0]
+        assert owned.parent == staging and owned.name.startswith(".c-")
+        assert owned.is_dir()
+        shutil.rmtree(owned)
+    assert snapshot_repository(root) == before
+    assert set(staging.iterdir()) == {stale}
+    assert set((root / "releases").iterdir()) == {prior}
+    if fault == "tampered-mode":
+        assert tampered.stat().st_mode & 0o777 == 0o644

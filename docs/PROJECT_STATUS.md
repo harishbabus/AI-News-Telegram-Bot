@@ -402,3 +402,13 @@ D.2-V.1A corrections are implemented locally. Windows results were 467 passed an
 ## D.2-V.1B
 
 V.2 stopped before staging on a Git lazy-fetch gap. V.1B corrected it and verified three transport-sentinel cases on Windows. Local results are 470 passed and 76 skipped out of 546. D.2 remains unaccepted pending Linux verification.
+
+
+## D.2-V.4A
+
+D.2-V.4A corrects the two test issues from run 47621976360. Each Linux leg had 544 passes, 2 failures and zero skips. Linux revalidation and D.2 acceptance remain pending.
+
+
+## D.2-V.4A.1
+
+V.4A.1 adds ten safety regressions for lock, publication, pointer, reuse and cleanup failures. Linux verification and D.2 acceptance remain pending.

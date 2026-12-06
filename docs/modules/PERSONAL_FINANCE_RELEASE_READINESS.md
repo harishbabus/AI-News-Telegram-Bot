@@ -283,3 +283,13 @@ D.2-V.1A corrections passed local static checks and Windows regression validatio
 ## D.2-V.1B
 
 V.1B verified local-only Git object reads on Windows using synthetic promisor repositories and a transport sentinel. D.2 publication behavior and both Linux runtime legs remain pending.
+
+
+## D.2-V.4A
+
+Run 47621976360 passed all 338 Finance tests on both runtimes with 100% Finance production coverage. Two candidate preparation tests failed on both runtimes. Local test-only corrections require Linux revalidation before D.2 acceptance.
+
+
+## D.2-V.4A.1
+
+V.4A.1 adds ten Linux candidate safety regressions. Linux verification of the corrective checkpoint remains pending.

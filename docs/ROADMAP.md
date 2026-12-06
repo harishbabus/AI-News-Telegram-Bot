@@ -99,3 +99,13 @@ D.2-V.1A corrections are implemented locally. D.2-V.2 remains pending and requir
 ## D.2-V.1B
 
 D.2-V.1B completed locally after V.2 stopped on the lazy-fetch finding. Resume checkpoint review with 546 expected tests and mandatory zero skips on both Linux runtimes. D.3 remains pending.
+
+
+## D.2-V.4A
+
+D.2-V.4A corrected the private-directory fixture and the shared permissions category expectation. The local corrective checkpoint and Linux revalidation require separate approval. D.3 remains pending.
+
+
+## D.2-V.4A.1
+
+V.4A.1 expands the corrective checkpoint Linux target to 556 passes per runtime with zero skips. D.3 remains pending.

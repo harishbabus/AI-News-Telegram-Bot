@@ -250,3 +250,13 @@ The next D.2 checkpoint targets 542 tests on each Linux runtime, including 36 ru
 ## D.2-V.1B
 
 The V.1B checkpoint target is 546 passes per Linux runtime with zero skips, including 53 candidate and 36 runner cases. Record the Git capability check and actual candidate coverage. Deployment remains inactive.
+
+
+## D.2-V.4A
+
+Run 47621976360 failed on both Linux runtimes with 544 passed, 2 failed and zero skips. Both failures were fixture or expectation mismatches in candidate preparation tests. The fixes preserve the 546-case acceptance target. JUnit enforcement was not reached. The verification report records coverage and follow-up gaps.
+
+
+## D.2-V.4A.1
+
+V.4A.1 adds ten Linux safety regressions. The next run must pass all 556 cases per runtime with zero skips, including 63 candidate and 36 runner cases.
