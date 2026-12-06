@@ -796,3 +796,12 @@ The approved deployment target uses versioned releases, release-matched dependen
 ### Shared application runners
 
 Phase 1.16.6C adds independent Bash runners for `app.main` and `app.personal_finance_main` that share `scripts/runner_common.sh`. Linux `flock` serializes both under one stable state path; the runner preserves the Python exit status and appends each application's output to its own log. New operational paths use restrictive `umask 077`, while existing modes are checked and never changed automatically. Linux locking behavior remains pending Ubuntu CI execution because local WSL/Bash is unavailable. See [Application Runners and Operational Locking](deployment/APPLICATION_RUNNERS_AND_OPERATIONAL_LOCKING.md).
+
+### Proposed release deployment layout
+
+The approved high-level deployment target uses versioned releases, per-release dependency environments, external shared configuration/log/state, and a stable lock. D.1's release layout/lifecycle design is accepted as the basis for local implementation. D.2 adds a local Linux-only exact-SHA source preparation component that publishes a `source_prepared` release without activating it. Linux runtime verification for that component, dependency setup, activation, deployment, rollback, and Oracle VM behavior remain pending. See [Release Layout and Lifecycle Contracts](deployment/RELEASE_LAYOUT_AND_LIFECYCLE.md) and [Exact-SHA Candidate Preparation](deployment/EXACT_SHA_CANDIDATE_PREPARATION.md).
+
+
+## D.2-V.1A
+
+D.2-V.1A validates each candidate parent and the exact source-prepared metadata schema on reuse. Linux verification of the publication and filesystem changes remains pending.

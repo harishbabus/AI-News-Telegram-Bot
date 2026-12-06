@@ -1,7 +1,7 @@
 # Linux Infrastructure Verification Plan
 
-**Phase:** 1.16.6C-V — preparation only
-**Status:** Linux execution remains unverified; no publication or workflow run is approved.
+**Phase:** 1.16.6C-V.6 - verification closure
+**Status:** GitHub-hosted Linux infrastructure verification PASS; Oracle VM behavior remains unverified.
 **Production activation:** not approved.
 
 ## Current verification gap
@@ -209,3 +209,44 @@ The four `type: ignore[attr-defined]` suppressions around Linux-only `os.killpg`
 Local Python 3.14.5 validation after these edits: Ruff, Black, strict MyPy, `pip check`, 338 Personal Finance tests, and the full suite passed. The full suite was 457 passed and 36 skipped; all 36 runner tests skip on Windows because Bash/flock Linux semantics are unavailable. Overall statement coverage was 90%; Personal Finance coverage was 100%. The tracked `.coverage` file remains unchanged. These Windows results do not verify the corrected Linux test execution.
 
 The follow-up commit must retain all 493 collected cases. The second Ubuntu run must pass all 493 on Python 3.12 and 3.14, including all 36 runner tests with zero skips; pass Ruff, Black, strict MyPy, shell/source checks and `pip check`; and skip deployment. Linux verification remains pending until that run is reviewed.
+
+## Phase 1.16.6C-V.5 second validation run
+
+Follow-up commit `972bed5d9e03daa2e42230dcebc977649610331d` (`fix(tests): correct Linux runner test setup and typing`) is a normal fast-forward child of first validation commit `28fbb695678f80769f5dd20b32de16f484e72db2`. It was pushed only to the existing `validation/linux-runner-infrastructure` branch. Read-only `git ls-remote` confirmed that branch points to the follow-up SHA and `main` remains `8b55e374ce2152cc00da133b9fc941b83b35f1bd`.
+
+[Quality and Deployment Gate run 47421701973](https://github.com/harishbabus/AI-News-Telegram-Bot/actions/runs/47421701973) matches the follow-up commit and validation branch, uses the `push` event, and shows overall **Success**. The public run page shows the Static quality job successful, two runtime matrix jobs completed, and Production deployment skipped. The branch-filtered Actions page showed this run and the prior failed run only; no separate delivery workflow was triggered by this push.
+
+Per-runtime test totals, exact Python patch versions, infrastructure pass/skip counts, `pip check` step results, and coverage are **NOT VERIFIED**. The job detail page requires sign-in to view logs, and the unauthenticated Actions API rate limit was exhausted. A successful workflow summary alone is not evidence that each leg collected and passed all 493 tests with zero infrastructure skips. No test output or coverage figures are inferred. Request the Python 3.12 and 3.14 pytest summary, interpreter version, coverage total, and step conclusions from the repository owner before marking Linux verification complete.
+
+Local Windows validation on Python 3.14.5 passed Ruff, Black, strict MyPy, `pip check`, 338 Personal Finance tests, and the full suite (457 passed, 36 Linux-only skips); overall coverage was 90% and Personal Finance coverage 100%. These results do not runtime-verify Linux runner semantics. The tracked coverage file remains unchanged.
+
+Verdict: **PARTIALLY VERIFIED**. Workflow-level success and deployment inactivity are verified; the required detailed runtime evidence is outstanding. No rerun, additional commit, or additional push was made after this follow-up.
+
+## Phase 1.16.6C-V.6 accepted Linux verification closure
+
+The repository owner supplied screenshots and detailed pytest execution logs for the second run. This evidence was reviewed and accepted; it was not independently retrieved through authenticated GitHub log access.
+
+| Evidence | Python 3.12 | Python 3.14 |
+| --- | ---: | ---: |
+| Runtime reported | 3.12.16, Linux | 3.14.10, Linux |
+| Tests collected / passed | 493 / 493 | 493 / 493 |
+| Failures / skips | 0 / 0 | 0 / 0 |
+| Linux runner infrastructure tests | 36 passed | 36 passed |
+| Dependency install / pip check | Passed / no broken requirements | Passed / no broken requirements |
+| Linux capability preflight | Passed | Passed |
+| Overall Python statement coverage | 97% (4,275 statements; 148 missed) | 97% (4,232 statements; 148 missed) |
+| Personal Finance production statement coverage | 100% | 100% |
+
+Evidence is for Quality and Deployment Gate workflow 12, run [47421701973](https://github.com/harishbabus/AI-News-Telegram-Bot/actions/runs/47421701973), on validation/linux-runner-infrastructure, commit 972bed5d9e03daa2e42230dcebc977649610331d. Overall workflow and static quality succeeded; the production deployment job was skipped. GitHub-hosted Linux infrastructure verification is **PASS** and Phase 1.16.6C including its verification activities is complete.
+
+Python statement coverage is not shell-script coverage. This verifies runner behavior in GitHub-hosted Ubuntu CI, not on the Oracle VM. Production deployment, VM-specific runtime behavior, scheduler migration, release activation, and rollback remain unverified and unapproved. The run reported non-blocking Google GenAI _UnionGenericAlias deprecation (Python 3.14) and Node.js punycode setup warnings; dependencies were not changed. The detailed evidence was owner-supplied because direct authenticated log retrieval was unavailable.
+
+
+## D.2-V.1A
+
+The next D.2 checkpoint targets 542 tests on each Linux runtime, including 36 runner and 49 candidate cases. Acceptance requires zero skips, good dependency and static checks, recorded coverage and a skipped deployment job. Prior runner CI remains historical evidence.
+
+
+## D.2-V.1B
+
+The V.1B checkpoint target is 546 passes per Linux runtime with zero skips, including 53 candidate and 36 runner cases. Record the Git capability check and actual candidate coverage. Deployment remains inactive.

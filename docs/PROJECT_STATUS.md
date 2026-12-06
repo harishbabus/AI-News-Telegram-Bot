@@ -372,3 +372,33 @@ The approved validation checkpoint `28fbb695678f80769f5dd20b32de16f484e72db2` wa
 The first failed run remains documented. In `tests/test_application_runners.py`, the invalid-state-path test now creates its already-existing `tmp_path` parent idempotently, and the no-configuration test removes optional environment keys safely. Four unused platform-specific typing suppressions were removed and replaced by a dynamically checked test helper for Linux process-group signaling. No production code, runner, workflow, dependency, or deployment gate changed.
 
 Local Python 3.14.5 validation passed Ruff, Black, strict MyPy, `pip check`, 338 Personal Finance tests, and 457 full-suite tests. All 36 Linux-only runner cases are skipped on Windows. Overall coverage is 90%; Personal Finance coverage is 100%. Linux CI remains pending; the second run must pass all 493 tests on both matrix versions with zero skips and deployment skipped.
+
+## Phase 1.16.6C-V.5 second run status
+
+Follow-up commit `972bed5d9e03daa2e42230dcebc977649610331d` was pushed as a fast-forward to `validation/linux-runner-infrastructure`; remote `main` remains `8b55e374ce2152cc00da133b9fc941b83b35f1bd`. [Quality and Deployment Gate run 47421701973](https://github.com/harishbabus/AI-News-Telegram-Bot/actions/runs/47421701973) matches the branch/SHA and reports overall Success. The static job is shown successful, both runtime matrix jobs completed, and deployment was skipped. Exact runtime versions, test totals, zero infrastructure skips, and coverage cannot be read because job logs require sign-in and the public API was rate-limited. Linux verification is **PARTIALLY VERIFIED**, not accepted. Request both runtime test summaries before proceeding to Phase 1.16.6D.
+
+### Phase 1.16.6C-V.6 — accepted Linux verification and D.1 design
+
+The repository owner supplied screenshots and detailed pytest execution logs for Quality and Deployment Gate workflow 12, run 47421701973, on validation commit 972bed5d9e03daa2e42230dcebc977649610331d. This evidence was reviewed; it was not independently retrieved through authenticated CI log access. Static quality passed and deployment was skipped. Python 3.12.16 and Python 3.14.10 each passed 493/493 tests on GitHub-hosted Linux, with zero failures or skips and all 36 runner infrastructure tests executed and passed. Dependency installation, pip check, and Linux capability preflight passed. Overall statement coverage was 97% on each runtime (4,275 statements / 148 missed on 3.12; 4,232 / 148 on 3.14); Personal Finance production statement coverage was 100%. These Python figures are not shell coverage. The reported Google GenAI _UnionGenericAlias and Node.js punycode deprecation warnings are non-blocking; dependencies were not changed.
+
+Linux infrastructure verification is **PASS** for GitHub-hosted Ubuntu, and Phase 1.16.6C including verification is complete. Oracle VM behavior, production deployment, scheduler migration, release activation, and rollback remain unverified; production activation remains unapproved. Phase 1.16.6D.1's release-directory/lifecycle design is accepted as the basis for local implementation; it does not approve a production path.
+
+### Phase 1.16.6D.2 — exact-SHA source preparation
+
+The local preparation component accepts an explicit local Git worktree, existing private deployment root, and full commit SHA; materializes committed blobs (not the working tree), verifies source bytes/modes, writes minimal atomic `source_prepared` metadata, and publishes to the SHA directory with Linux no-replace rename under the stable operations lock. It does not fetch, create an environment, run applications, validate dependencies, or change release pointers. A prepared source is ineligible for activation.
+
+Focused Windows portable validation passed 10 tests using an approved writable temporary location. The full expanded suite collected 525 tests: 467 passed and 58 skipped (36 existing Linux runner cases and 22 new Linux release-publication cases); all 338 Personal Finance tests passed. Ruff, Black, strict MyPy, and `pip check` passed. Overall Python statement coverage was 81% including tests, `app` source coverage was 96%, app plus Finance production coverage was 99%, Finance was 100%, and the new preparation module measured 26% because Linux-only paths did not execute. Python 3.12 grammar parsing passed, but no local Python 3.12 runtime was available. The accepted Phase 1.16.6C Linux CI run verifies the runners only, not D.2. D.2 Linux execution is still pending. Production paths and state remain untouched. See [Exact-SHA Candidate Preparation](deployment/EXACT_SHA_CANDIDATE_PREPARATION.md).
+
+### Phase 1.16.6D.2-V.1 — implementation review
+
+Static review found a **BLOCKER** in candidate extraction: `Path.mkdir(parents=True, mode=0700)` can create implicit parent directories with umask-derived permissions, while candidate verification rejects any group/other permission bits. The tracked source contains `.github/ci/sitecustomize.py` under an otherwise implicit `.github` parent, so a conventional `0022` umask can prevent preparation of the actual tree. D.2 is not accepted and Linux validation should wait for an approved correction and a multi-level permissive-umask test. The review also records Git test-hook isolation, a direct `RENAME_NOREPLACE` race assertion, Git CI preflight, crash durability, and trusted ancestor-path assumptions as follow-up findings. No code, tests, workflow, or production state was changed in V.1. See [Exact-SHA Preparation Verification](deployment/EXACT_SHA_PREPARATION_VERIFICATION.md).
+
+
+## D.2-V.1A
+
+D.2-V.1A corrections are implemented locally. Windows results were 467 passed and 75 Linux skips. Linux verification remains pending for 542 cases per runtime. D.2 remains unaccepted.
+
+
+## D.2-V.1B
+
+V.2 stopped before staging on a Git lazy-fetch gap. V.1B corrected it and verified three transport-sentinel cases on Windows. Local results are 470 passed and 76 skipped out of 546. D.2 remains unaccepted pending Linux verification.

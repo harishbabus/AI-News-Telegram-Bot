@@ -1,7 +1,7 @@
 # Quality CI and deployment gating
 
 **Phase:** 1.16.6B
-**Status:** local workflow implementation complete; GitHub execution and production deployment are unverified.
+**Status:** local workflow implementation and the owner-evidenced GitHub-hosted quality run are complete; production deployment remains unverified and inactive.
 **Production activation:** not approved.
 
 ## Previous workflow arrangement
@@ -112,3 +112,30 @@ Strict MyPy reported four unused `type: ignore` comments in `tests/test_applicat
 The first CI run remains a failed historical result. The runner tests were corrected only for the observed existing-`tmp_path` parent and optional missing `AI_PROVIDER` setup assumptions. Four stale `type: ignore[attr-defined]` comments were replaced by a test-only dynamic lookup helper for Linux process-group signaling, retaining strict MyPy and platform compatibility.
 
 Local Python 3.14.5 checks now pass Ruff, Black, strict MyPy, and `pip check`. The full suite passes 457 tests and skips the 36 Linux-only runner cases on Windows; Personal Finance passes 338 tests. No workflow, application, runner, dependency, or deployment-gate changes were made. Follow-up CI acceptance requires 493/493 passing with zero skips on each supported Ubuntu runtime and the deployment job skipped.
+
+## Phase 1.16.6C-V.5 second run
+
+Follow-up commit `972bed5d9e03daa2e42230dcebc977649610331d` was pushed as a fast-forward to the existing validation branch. [Run 47421701973](https://github.com/harishbabus/AI-News-Telegram-Bot/actions/runs/47421701973) is for that branch and commit, with event `push`, and the run page reports overall Success. The static quality job is shown successful, the two runtime matrix jobs completed, and the deployment job was skipped.
+
+Detailed job logs were sign-in gated, and the public Actions API rate limit was exhausted. Exact Python versions, pytest totals, zero-skip confirmation, individual runtime step conclusions, and coverage are therefore not verified from available evidence. Do not equate the overall green run with the required 493/493 per matrix leg. The run page and branch-filtered workflow page show no production deployment or delivery run associated with this push. Request per-job summaries from the repository owner before closing Linux verification.
+
+## Phase 1.16.6C-V.6 accepted run evidence
+
+The owner supplied and the project reviewed detailed logs/screenshots for [run 47421701973](https://github.com/harishbabus/AI-News-Telegram-Bot/actions/runs/47421701973), workflow 12, on commit 972bed5d9e03daa2e42230dcebc977649610331d. This is owner-provided evidence, not independent authenticated log retrieval.
+
+- Static quality: SUCCESS. Overall workflow: SUCCESS. Production deployment: SKIPPED.
+- Python 3.12.16 on Linux: dependency installation and pip check passed; 493 collected, 493 passed, zero failures/skips; all 36 runner tests passed; capability preflight passed; 97% Python statement coverage (4,275 statements, 148 missed).
+- Python 3.14.10 on Linux: dependency installation and pip check passed; 493 collected, 493 passed, zero failures/skips; all 36 runner tests passed; capability preflight passed; 97% Python statement coverage (4,232 statements, 148 missed).
+- Personal Finance production statements, Finance entry point, and shared Telegram transport each reported 100% statement coverage; the runner Python test module reported 92% on both runtimes. These figures do not measure shell coverage.
+
+Linux infrastructure verification is **PASS** for GitHub-hosted Ubuntu, and Phase 1.16.6C is complete. The first failed run and correction history remain recorded. Oracle VM execution, deployment, activation, and rollback are not verified. Non-blocking warnings were reported for Google GenAI _UnionGenericAlias deprecation on Python 3.14 and Node.js punycode during setup; no dependency change was made.
+
+
+## D.2-V.1A
+
+Each required Linux regression leg checks for Git and emits JUnit XML alongside pytest's normal output and coverage. A successful pytest execution with any reported skips fails the job. Publication tests exercise renameat2 directly. The inactive deployment condition is unchanged.
+
+
+## D.2-V.1B
+
+V.1B adds git --no-lazy-fetch --version to the Linux capability preflight. Full regression execution and JUnit zero-skip enforcement remain required.

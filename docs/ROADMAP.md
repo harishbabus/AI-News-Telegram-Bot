@@ -61,10 +61,41 @@ The runner-test subprocess cleanup is corrected locally, and the quality workflo
 
 Read-only hosted inspection confirmed the legacy deploy workflow is active but main-only, while AI Daily Digest is disabled due to inactivity. The proposed branch is absent. The hosted quality workflow currently has production-named secret references; the proposed validation commit's workflow replaces them with synthetic variables. Repository webhooks, Actions permissions, and branch protection details were not accessible, so publication is not fully cleared. Separate approval remains required for staging, commit, branch creation/publishing, and workflow execution. See [Linux infrastructure verification plan](../deployment/LINUX_INFRASTRUCTURE_VERIFICATION_PLAN.md).
 
-### Phase 1.16.6C-V.3C and V.4: validation execution
+### Phase 1.16.6C-V.3C and V.4: validation execution (historical first run)
 
-The exact approved checkpoint was published to `validation/linux-runner-infrastructure`; remote `main` did not move. Its quality run, [47418524365](https://github.com/harishbabus/AI-News-Telegram-Bot/actions/runs/47418524365), failed. Python 3.12.16 and Python 3.14.10 each reported 491 passed, two failed, zero skipped from 493, including execution of all 36 Linux runner cases; the same two failed due to temporary-directory and synthetic-environment test setup assumptions. Coverage was 96% on both legs. Ruff and Black passed. Strict MyPy found four unused type-ignore comments in the runner tests (lines 123, 130, 141, 152). Deployment was skipped. No correction or rerun was made. Linux verification is not accepted; diagnose the failures and obtain approval before modifying or rerunning. Phase 1.16.6D remains pending.
+The exact approved checkpoint was published to `validation/linux-runner-infrastructure`; remote `main` did not move. Its quality run, [47418524365](https://github.com/harishbabus/AI-News-Telegram-Bot/actions/runs/47418524365), failed. Python 3.12.16 and Python 3.14.10 each reported 491 passed, two failed, zero skipped from 493, including execution of all 36 Linux runner cases; the same two failed due to temporary-directory and synthetic-environment test setup assumptions. Coverage was 96% on both legs. Ruff and Black passed. Strict MyPy found four unused type-ignore comments in the runner tests (lines 123, 130, 141, 152). Deployment was skipped. At that checkpoint Linux verification was not accepted; the subsequent correction and successful second run are recorded below.
 
-### Phase 1.16.6C-V.5 - local correction status
+### Phase 1.16.6C-V.5 - local correction status (before second-run evidence)
 
-The first Ubuntu run exposed two test setup assumptions and four stale MyPy ignores. The tests now handle an existing temporary parent and absent `AI_PROVIDER`; platform-specific process-group signaling is accessed through a checked test helper with no ignore comments. Local quality and regression checks pass, but Windows skips all 36 Linux runner cases. The follow-up commit and second validation run are pending; Phase 1.16.6D remains blocked until the Ubuntu matrix passes all 493 tests per runtime with zero skips and deployment skipped.
+The first Ubuntu run exposed two test setup assumptions and four stale MyPy ignores. The tests now handle an existing temporary parent and absent `AI_PROVIDER`; platform-specific process-group signaling is accessed through a checked test helper with no ignore comments. Local quality and regression checks pass, but Windows skips all 36 Linux runner cases. At that checkpoint the follow-up run was pending; it has since passed as recorded under Phase 1.16.6C-V.6 below.
+
+### Phase 1.16.6C-V.5 - follow-up CI status (before detailed evidence)
+
+The approved follow-up commit was published to the existing validation branch. Run `47421701973` reports overall Success for the expected push; the static job is successful, two runtime jobs completed, and deployment was skipped. Per-runtime test totals, zero capability skips, coverage, and exact Python versions remain unavailable because job logs require sign-in and the public API was rate-limited. The owner later supplied detailed evidence, recorded under Phase 1.16.6C-V.6 below.
+
+### Phase 1.16.6C-V.6 — Linux verification accepted
+
+Owner-provided screenshots and detailed pytest logs for workflow 12/run 47421701973 (commit 972bed5d9e03daa2e42230dcebc977649610331d) were reviewed. Python 3.12.16 and 3.14.10 on GitHub-hosted Linux each passed 493 tests, including all 36 Linux runner tests, with zero failures or skips. Static quality, dependency installation, pip check, and capability preflight passed; deployment was skipped. Python statement coverage was 97% in each leg. Evidence was not independently retrieved through authenticated logs. Linux infrastructure verification is **PASS** for GitHub-hosted Ubuntu; Phase 1.16.6C is complete. Oracle VM runtime, deployment, and rollback remain unverified.
+
+### Phase 1.16.6D sequence
+
+- **D.1 — Release directory layout and lifecycle contracts:** accepted as the basis for local implementation. The production root and adoption procedure remain unapproved. See [Release Layout and Lifecycle Contracts](deployment/RELEASE_LAYOUT_AND_LIFECYCLE.md).
+- **D.2 — Exact-SHA candidate preparation:** locally implemented but **not accepted**. V.1 review found a blocker in implicit nested-directory permissions that may reject the actual repository tree under a conventional umask. Linux publication/runtime integration verification is pending approved correction and test hardening. See [Exact-SHA Candidate Preparation](deployment/EXACT_SHA_CANDIDATE_PREPARATION.md) and [Exact-SHA Preparation Verification](deployment/EXACT_SHA_PREPARATION_VERIFICATION.md).
+- **D.3 — Release-specific dependency environments:** pending.
+- **D.4 — Shared configuration and candidate validation:** pending.
+- **D.5 — Atomic release activation:** pending.
+- **D.6 — Rollback and failure recovery:** pending.
+- **D.7 — Deployment orchestration and workflow integration:** pending; deployment remains hard-disabled.
+- **E — Complete infrastructure integration verification:** pending after D.2–D.7.
+
+No production release path, configuration, runner, deployment script, workflow, cron, or VM state was changed in D.1 or D.2.
+
+
+## D.2-V.1A
+
+D.2-V.1A corrections are implemented locally. D.2-V.2 remains pending and requires the updated Linux matrix to pass all 542 tests per runtime with zero skips.
+
+
+## D.2-V.1B
+
+D.2-V.1B completed locally after V.2 stopped on the lazy-fetch finding. Resume checkpoint review with 546 expected tests and mandatory zero skips on both Linux runtimes. D.3 remains pending.

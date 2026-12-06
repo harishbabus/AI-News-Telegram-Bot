@@ -87,3 +87,17 @@ Approved entries capture project direction. Proposed entries require verificatio
 Phase 1.15 added no new runtime architecture decision. The cumulative Finance execution path and AI News regressions were verified with synthetic configuration, deterministic quote data, mocked HTTP, and blocked DNS/socket connections. The reviewed implementation remains the composition and boundary design recorded in ADR-026 through ADR-033.
 
 The review retains the shared transport behavior recorded in ADR-030: `ok: true` is required after HTTP success, redirects and Requests environment overrides are disabled, and errors are sanitized. Whether production requires a proxy remains unverified. Full evidence and open activation decisions are recorded in [Personal Finance release readiness](modules/PERSONAL_FINANCE_RELEASE_READINESS.md).
+
+### D.1 design status note
+
+The detailed layout and lifecycle in [Release Layout and Lifecycle Contracts](deployment/RELEASE_LAYOUT_AND_LIFECYCLE.md) was accepted as the basis for local implementation in D.1; it does not approve a production root or production adoption. D.2 implements local exact-SHA source preparation using Git tree/blob reads and no-replace Linux directory publication. Its Linux runtime verification remains pending. No production mutation occurred. The concrete production root, account/permission model, bootstrap cutover, and cleanup procedure remain subject to later review.
+
+
+## D.2-V.1A
+
+D.2 review corrections retain the source-prepared schema v1 and Linux no-replace publication. Required Linux CI rejects skips using pytest JUnit results. This does not authorize deployment.
+
+
+## D.2-V.1B
+
+Require Git's no-lazy-fetch capability and deny all Git transports in exact-SHA source preparation. The subprocess wrapper sanitizes inherited Git overrides. Remote acquisition remains a separate deployment responsibility.

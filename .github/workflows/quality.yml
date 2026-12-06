@@ -117,17 +117,30 @@ jobs:
 
           if sys.platform != "linux":
               raise SystemExit("runner infrastructure validation requires Linux")
-          for executable in ("bash", "flock"):
+          for executable in ("bash", "flock", "git"):
               if shutil.which(executable) is None:
                   raise SystemExit(f"required runner test capability missing: {executable}")
           PY
+          git --no-lazy-fetch --version
 
       - name: Run full regression suite with network blocked
         env:
           PYTHONPATH: ${{ github.workspace }}/.github/ci
           COVERAGE_FILE: ${{ runner.temp }}/.coverage-${{ matrix.python-version }}
         run: |
-          python -m pytest --cov=. --cov-report=term-missing -rs
+          report="$RUNNER_TEMP/pytest-results.xml"
+          python -m pytest --cov=. --cov-report=term-missing -rs --junitxml="$report"
+          python - "$report" <<'PY'
+          import sys
+          import xml.etree.ElementTree as ET
+
+          suites = list(ET.parse(sys.argv[1]).getroot().iter("testsuite"))
+          if not suites:
+              raise SystemExit("Missing pytest suite results")
+          skipped = sum(int(suite.attrib["skipped"]) for suite in suites)
+          if skipped:
+              raise SystemExit(f"Linux regression requires zero skips; found {skipped}")
+          PY
 
   deploy:
     name: Production deployment (intentionally inactive)

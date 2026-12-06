@@ -1,7 +1,7 @@
 # Application runners and operational locking
 
 **Phase:** 1.16.6C
-**Status:** runner implementation and Linux-only tests added locally; Linux runtime execution is pending because this development machine has no Linux/WSL environment.
+**Status:** runner implementation and GitHub-hosted Linux runtime tests passed; Oracle VM runtime verification remains pending.
 **Production deployment and activation:** not approved.
 
 ## Execution architecture
@@ -88,3 +88,13 @@ The validation run failed. Python 3.12.16 and Python 3.14.10 each executed all 3
 ## Phase 1.16.6C-V.5 test corrections
 
 No production runner changed. The Linux test suite now tolerates the already-created `tmp_path` parent and removes `AI_PROVIDER` with a default so absence is established without a `KeyError`. The four stale ignores on process-group APIs were removed; a narrowly scoped test helper uses dynamic attribute lookup for Linux-only `killpg` and signal constants and raises a clear infrastructure error if unavailable. Strict MyPy passes locally. The Linux runtime cases remain skipped on Windows; their corrected behavior still needs Ubuntu CI verification.
+
+## Follow-up Linux run status
+
+The follow-up commit was run by GitHub Actions as run `47421701973`; the run page reports overall Success, lists two completed runtime matrix jobs, and shows deployment skipped. The detailed job logs require sign-in, and the public API request was rate-limited. Therefore exact runner-test counts, zero capability skips, Python versions, and coverage remain unverified. Do not mark Linux process-lock, signal, or runner behavior accepted until the owner supplies the two pytest summaries showing all 36 infrastructure tests passed per runtime.
+
+## Phase 1.16.6C-V.6 Linux verification closure
+
+The owner supplied detailed evidence for [Quality and Deployment Gate run 47421701973](https://github.com/harishbabus/AI-News-Telegram-Bot/actions/runs/47421701973), commit 972bed5d9e03daa2e42230dcebc977649610331d. On GitHub-hosted Linux, Python 3.12.16 and 3.14.10 each collected and passed all 493 tests, with zero failures or skips; each executed all 36 Linux runner infrastructure cases. Both capability checks, dependency installation, and pip check passed. Static quality succeeded and deployment was skipped. Overall Python statement coverage was 97% on each matrix leg; this is not shell coverage. The detailed evidence was owner-supplied and reviewed, not independently retrieved from authenticated logs.
+
+Linux runner verification is **PASS** and Phase 1.16.6C is complete. This verifies the runners on GitHub-hosted Ubuntu only; it does not verify Oracle VM behavior, production deployment, scheduler migration, release switching, or rollback. The reported Google GenAI _UnionGenericAlias and Node.js punycode deprecation warnings are non-blocking technical debt. Production adoption checks listed above remain open.

@@ -258,3 +258,28 @@ The validation run for the published checkpoint failed. Python 3.12.16 and Pytho
 ### Phase 1.16.6C-V.5 local correction
 
 The first failed CI evidence is retained. Only runner-test setup and typing were corrected; no Personal Finance application or runner behavior changed. Local Python 3.14.5 validation passes Ruff, Black, strict MyPy, `pip check`, all 338 Personal Finance tests, and the 457-test suite; 36 Linux runner tests skip on Windows. Overall coverage is 90%, and Personal Finance coverage is 100%. Linux verification remains pending the second Ubuntu matrix run with all 493 tests passing and no capability skips.
+
+### Follow-up Linux CI evidence
+
+Follow-up commit `972bed5d9e03daa2e42230dcebc977649610331d` triggered [run 47421701973](https://github.com/harishbabus/AI-News-Telegram-Bot/actions/runs/47421701973), which reports overall Success; the deployment job was skipped. The page lists two completed runtime jobs, but individual logs require sign-in and the public API was rate-limited. Per-runtime totals, zero skips, coverage, and exact interpreter versions are not verified. Linux integration readiness remains **PARTIALLY VERIFIED** pending the owner-provided test summaries; production activation remains unapproved.
+
+### Phase 1.16.6C-V.6 accepted Linux evidence
+
+The repository owner supplied screenshots and detailed test logs for the exact run; the evidence was reviewed but not independently fetched through authenticated access. Python 3.12.16 and 3.14.10 on GitHub-hosted Linux each passed 493/493 tests with zero skips, including all 36 runner infrastructure tests. Dependency installation, pip check, Linux capability preflight, and static quality passed. Overall Python statement coverage was 97% on both versions; Personal Finance production statement coverage was 100%. The deployment job was skipped. Linux runner infrastructure verification is **PASS**, and Phase 1.16.6C is complete. Shell coverage is not represented by Python coverage. Oracle VM runtime, deployment, release activation, scheduler migration, and rollback remain unverified; production activation remains unapproved.
+### Phase 1.16.6D.2 — exact-SHA source preparation
+
+The local preparation component accepts an explicit local Git worktree, existing private deployment root, and full commit SHA; reads the selected commit tree and blobs; verifies the candidate; and publishes it to a SHA-named release directory without replacement. Metadata records only `source_prepared`, with dependencies not installed, validation not run, and activation inactive. Portable Windows validation passed 10 focused tests. Linux-only publication tests are not executed on Windows and remain pending an Ubuntu CI run. No Oracle VM paths, credentials, configuration, or release pointers were accessed or changed. D.3 remains pending review and must provide the release-specific environment before a candidate can proceed.
+
+### Phase 1.16.6D.2-V.1 review status
+
+D.2 remains unaccepted. Static review identified a blocker in restrictive permissions for implicit nested candidate directories: under a conventional process umask, the current recursive creation may produce a parent directory that candidate verification rejects. No production or runner behavior changed. Resolve this finding and the required Linux test-readiness items before preparing or publishing another validation checkpoint. See [Exact-SHA Preparation Verification](../deployment/EXACT_SHA_PREPARATION_VERIFICATION.md).
+
+
+## D.2-V.1A
+
+D.2-V.1A corrections passed local static checks and Windows regression validation, including all 338 Finance cases. Linux candidate publication and D.2 acceptance remain pending.
+
+
+## D.2-V.1B
+
+V.1B verified local-only Git object reads on Windows using synthetic promisor repositories and a transport sentinel. D.2 publication behavior and both Linux runtime legs remain pending.
