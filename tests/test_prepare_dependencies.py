@@ -660,6 +660,9 @@ def test_bootstrap_failures_cleanup_only_owned_environment(
                 scratch = workspace
                 raise PreparationError(category)
             if fault == "missing-python":
+                bin_path = env_path / "bin"
+                bin_path.mkdir(mode=0o700)
+                bin_path.chmod(0o700)
                 (env_path / "pyvenv.cfg").write_text(
                     f"home = {python.parent}\ninclude-system-site-packages = false\n"
                 )
