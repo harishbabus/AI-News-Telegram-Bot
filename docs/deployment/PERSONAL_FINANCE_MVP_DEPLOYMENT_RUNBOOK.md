@@ -1,10 +1,41 @@
 # Personal Finance MVP deployment runbook
 
-This runbook is for a separately approved, manual deployment of an exact commit
-that passed the consolidated hosted quality workflow. It uses the existing
-Oracle VM checkout and `.venv`; it does not activate the custom release or
-dependency installer. Do not run the Finance application until the live-run
-step is separately approved.
+## Quality-gated deployment from `main`
+
+The `Quality and Deployment Gate` workflow deploys a `main` push only after
+static quality and both Python regression matrix jobs succeed. Deployment
+targets that workflow's full `github.sha`; the job checks that `main` still
+points to that revision before connecting, and the VM fetches and rechecks the
+same `main` SHA before invoking `bash scripts/deploy.sh <full-sha>`. A fixed
+production concurrency group serializes deployments without cancelling an
+active one. Obsolete queued targets are skipped. Validation-branch pushes,
+development pushes, pull requests, and failed quality runs do not deploy.
+
+The deployment job uses the existing `VM_HOST`, `VM_USER`, and `VM_SSH_KEY`
+Actions secrets. It also requires `VM_KNOWN_HOSTS`, a multiline OpenSSH
+`known_hosts` entry for `VM_HOST` whose host key was obtained and verified
+through a trusted administrative channel. The runner uses strict host-key
+checking and does not use `ssh-keyscan` as a trust source. Secret values must
+never be printed. If `VM_KNOWN_HOSTS` is absent, deployment fails before SSH.
+
+On the VM, the job fetches only `refs/heads/main`, requires the fetched commit
+to equal the workflow SHA, and invokes the already-installed conventional
+deployment script. That script acquires the shared operations lock, refuses
+runtime manifest changes, validates the existing environment, and rolls back
+the checkout if post-checkout validation fails. No packages are installed and
+neither application pipeline is run as a smoke test. A nonzero SSH or deploy
+exit makes the Actions job fail. The existing Finance and AI News cron entries,
+configuration, virtual environment, and logs are preserved by the script.
+
+This workflow change is prepared and tested on the validation branch. It does
+not deploy there; production deployment begins only after this workflow is
+integrated into `main`.
+
+The procedures below document the existing Oracle VM checkout and `.venv`,
+including controlled manual recovery and the original rollout record. Normal
+future `main` pushes use the quality-gated workflow above. Both paths use the
+same conventional deployment script and do not activate the custom release or
+dependency installer. Do not run the Finance application as a smoke test.
 
 ## Before deployment
 

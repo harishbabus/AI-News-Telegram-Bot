@@ -144,11 +144,11 @@ jobs:
           PY
 
   deploy:
-    name: Production deployment (intentionally inactive)
+    name: Production deployment
     needs:
       - static_quality
       - runtime_tests
-    if: ${{ false && github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.static_quality.result == 'success' && needs.runtime_tests.result == 'success' }}
+    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.static_quality.result == 'success' && needs.runtime_tests.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     concurrency:
@@ -157,5 +157,93 @@ jobs:
     env:
       DEPLOY_TARGET_SHA: ${{ github.sha }}
     steps:
-      - name: Confirm deployment remains disabled
-        run: echo "Production deployment is intentionally inactive pending Phase 1.16.7 and separate approval."
+      - name: Check out the verified workflow revision
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: true
+
+      - name: Skip obsolete main revisions
+        shell: bash
+        run: |
+          set -euo pipefail
+          current_main="$(git ls-remote --exit-code origin refs/heads/main | cut -f1)"
+          if [[ "$current_main" != "$DEPLOY_TARGET_SHA" ]]; then
+            printf 'Skipping stale deployment target=%s current_main=%s\n' \
+              "$DEPLOY_TARGET_SHA" "$current_main"
+            exit 0
+          fi
+
+      - name: Deploy exact verified revision over pinned SSH
+        shell: bash
+        env:
+          VM_HOST: ${{ secrets.VM_HOST }}
+          VM_USER: ${{ secrets.VM_USER }}
+          VM_SSH_KEY: ${{ secrets.VM_SSH_KEY }}
+          VM_KNOWN_HOSTS: ${{ secrets.VM_KNOWN_HOSTS }}
+        run: |
+          set -euo pipefail
+          : "${VM_HOST:?VM_HOST secret is required}"
+          : "${VM_USER:?VM_USER secret is required}"
+          : "${VM_SSH_KEY:?VM_SSH_KEY secret is required}"
+          : "${VM_KNOWN_HOSTS:?VM_KNOWN_HOSTS secret is required}"
+          [[ "$VM_HOST" =~ ^[A-Za-z0-9][A-Za-z0-9.-]*$ ]]
+          [[ "$VM_USER" =~ ^[A-Za-z_][A-Za-z0-9_-]*$ ]]
+          [[ "$DEPLOY_TARGET_SHA" =~ ^[0-9a-f]{40}$ ]]
+
+          umask 077
+          ssh_dir="$(mktemp -d "$RUNNER_TEMP/deploy-ssh.XXXXXX")"
+          trap 'rm -rf -- "$ssh_dir"' EXIT
+          key_file="$ssh_dir/id_deploy"
+          known_hosts_file="$ssh_dir/known_hosts"
+          printf '%s\n' "$VM_SSH_KEY" >"$key_file"
+          printf '%s\n' "$VM_KNOWN_HOSTS" >"$known_hosts_file"
+          chmod 600 "$key_file" "$known_hosts_file"
+          ssh-keygen -F "$VM_HOST" -f "$known_hosts_file" >/dev/null || {
+            echo '::error::VM_KNOWN_HOSTS does not contain a trusted key for VM_HOST'
+            exit 1
+          }
+
+          ssh \
+            -i "$key_file" \
+            -o BatchMode=yes \
+            -o ConnectTimeout=15 \
+            -o IdentitiesOnly=yes \
+            -o PasswordAuthentication=no \
+            -o StrictHostKeyChecking=yes \
+            -o GlobalKnownHostsFile=/dev/null \
+            -o "UserKnownHostsFile=$known_hosts_file" \
+            "$VM_USER@$VM_HOST" bash -s -- "$DEPLOY_TARGET_SHA" <<'REMOTE'
+          set -Eeuo pipefail
+          target_sha="$1"
+          [[ "$target_sha" =~ ^[0-9a-f]{40}$ ]] || {
+            echo 'Deployment failed category=target_sha_invalid' >&2
+            exit 1
+          }
+          app_root="/home/ubuntu/projects/AI-News-Telegram-Bot"
+          cd -- "$app_root" || {
+            echo 'Deployment failed category=repository_unavailable' >&2
+            exit 1
+          }
+          [[ -z "$(git status --porcelain=v1 --untracked-files=all)" ]] || {
+            echo 'Deployment failed category=worktree_dirty' >&2
+            exit 1
+          }
+          git fetch --no-tags origin refs/heads/main
+          fetched_sha="$(git rev-parse --verify 'FETCH_HEAD^{commit}')"
+          [[ "$fetched_sha" == "$target_sha" ]] || {
+            echo 'Deployment failed category=target_revision_stale' >&2
+            exit 1
+          }
+          bash scripts/deploy.sh "$target_sha"
+          deployed_sha="$(git rev-parse --verify HEAD)"
+          [[ "$deployed_sha" == "$target_sha" ]] || {
+            echo 'Deployment failed category=deployed_revision_mismatch' >&2
+            exit 1
+          }
+          [[ -z "$(git status --porcelain=v1 --untracked-files=all)" ]] || {
+            echo 'Deployment failed category=post_deployment_worktree_dirty' >&2
+            exit 1
+          }
+          printf 'Verified deployment revision=%s\n' "$deployed_sha"
+          REMOTE
