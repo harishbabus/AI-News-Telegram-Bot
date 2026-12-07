@@ -69,6 +69,7 @@ class FinanceRunResult:
     status: FinanceRunStatus
     gold_silver_ratio_status: FinanceFeatureStatus
     currency_rate_status: CurrencyRateStatus = CurrencyRateStatus.NOT_REQUESTED
+    eur_inr_rate_status: CurrencyRateStatus = CurrencyRateStatus.NOT_REQUESTED
 
     def __post_init__(self) -> None:
         if not isinstance(self.status, FinanceRunStatus) or not isinstance(
@@ -76,6 +77,8 @@ class FinanceRunResult:
         ):
             raise TypeError("Finance run and feature statuses must use their enums.")
         if not isinstance(self.currency_rate_status, CurrencyRateStatus):
+            raise TypeError("Currency rate status must use its enum.")
+        if not isinstance(self.eur_inr_rate_status, CurrencyRateStatus):
             raise TypeError("Currency rate status must use its enum.")
         if self.gold_silver_ratio_status not in _VALID_FEATURE_STATUSES[self.status]:
             raise ValueError("Finance run and feature statuses are incompatible.")
@@ -118,28 +121,35 @@ class PersonalFinanceApplicationService:
                 else FinanceFeatureStatus.UNAVAILABLE
             )
 
-        currency_rate: CurrencyRate | None = None
-        currency_status = CurrencyRateStatus.NOT_REQUESTED
+        usd_inr_rate: CurrencyRate | None = None
+        eur_inr_rate: CurrencyRate | None = None
+        usd_inr_status = CurrencyRateStatus.NOT_REQUESTED
+        eur_inr_status = CurrencyRateStatus.NOT_REQUESTED
         if self._currency_rate_provider is not None:
-            currency_status = CurrencyRateStatus.UNAVAILABLE
+            usd_inr_status = CurrencyRateStatus.UNAVAILABLE
             try:
-                currency_rate = self._currency_rate_provider.get_rate("USD", "INR")
+                usd_inr_rate = self._currency_rate_provider.get_rate("USD", "INR")
             except CurrencyRateError:
-                currency_rate = None
+                usd_inr_rate = None
             else:
-                currency_status = CurrencyRateStatus.AVAILABLE
+                usd_inr_status = CurrencyRateStatus.AVAILABLE
+
+            eur_inr_status = CurrencyRateStatus.UNAVAILABLE
+            try:
+                eur_inr_rate = self._currency_rate_provider.get_rate("EUR", "INR")
+            except CurrencyRateError:
+                eur_inr_rate = None
+            else:
+                eur_inr_status = CurrencyRateStatus.AVAILABLE
 
         if result is not None:
             gold_inr = silver_inr = None
-            if (
-                isinstance(result, AcceptedGoldSilverRatio)
-                and currency_rate is not None
-            ):
+            if isinstance(result, AcceptedGoldSilverRatio) and usd_inr_rate is not None:
                 gold_inr = gold_usd_per_troy_ounce_to_inr_per_10g(
-                    result.ratio.gold.price, currency_rate
+                    result.ratio.gold.price, usd_inr_rate
                 )
                 silver_inr = silver_usd_per_troy_ounce_to_inr_per_kg(
-                    result.ratio.silver.price, currency_rate
+                    result.ratio.silver.price, usd_inr_rate
                 )
             section = format_gold_silver_ratio_result(
                 result,
@@ -147,13 +157,16 @@ class PersonalFinanceApplicationService:
                 silver_inr_per_kg=silver_inr,
             )
 
-        currency_section = format_currency_section(currency_rate)
+        currency_section = format_currency_section(usd_inr_rate, eur_inr_rate)
         report = compose_personal_finance_report(
             report_date, (section, currency_section)
         )
         if not self._delivery.send_report(report):
             return FinanceRunResult(
-                FinanceRunStatus.FAILED, feature_status, currency_status
+                FinanceRunStatus.FAILED,
+                feature_status,
+                usd_inr_status,
+                eur_inr_status,
             )
 
         status = (
@@ -161,4 +174,4 @@ class PersonalFinanceApplicationService:
             if feature_status is FinanceFeatureStatus.AVAILABLE
             else FinanceRunStatus.DEGRADED
         )
-        return FinanceRunResult(status, feature_status, currency_status)
+        return FinanceRunResult(status, feature_status, usd_inr_status, eur_inr_status)

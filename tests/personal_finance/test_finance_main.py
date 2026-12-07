@@ -470,9 +470,9 @@ def test_production_composition_offline_end_to_end(
             assert timeout == 4.5
 
         def get_rate(self, base: str, quote: str) -> CurrencyRate:
-            assert (base, quote) == ("USD", "INR")
+            assert (base, quote) in {("USD", "INR"), ("EUR", "INR")}
             return CurrencyRate(
-                "USD", "INR", Decimal("90"), date(2026, 12, 4), "Frankfurter"
+                base, quote, Decimal("90"), date(2026, 12, 4), "Frankfurter"
             )
 
     monkeypatch.setattr(

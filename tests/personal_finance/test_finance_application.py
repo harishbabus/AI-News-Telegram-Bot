@@ -139,7 +139,7 @@ def test_run_evaluates_formats_composes_and_delivers_once(
         feature_result = _feature_result(scenario)
         feature.evaluate.return_value = feature_result
         section = format_gold_silver_ratio_result(feature_result)
-    currency_section = format_currency_section(None)
+    currency_section = format_currency_section(None, None)
     expected_report = compose_personal_finance_report(
         REPORT_DATE, (section, currency_section)
     )
@@ -200,15 +200,20 @@ class InMemoryCurrencyProvider:
     def __init__(self, *, fail: bool = False) -> None:
         self.fail = fail
         self.requests: list[tuple[str, str]] = []
-        self.rate = CurrencyRate(
-            "USD", "INR", Decimal("90"), date(2026, 12, 5), "Frankfurter"
-        )
+        self.rates = {
+            ("USD", "INR"): CurrencyRate(
+                "USD", "INR", Decimal("90"), date(2026, 12, 5), "Frankfurter"
+            ),
+            ("EUR", "INR"): CurrencyRate(
+                "EUR", "INR", Decimal("108.65"), date(2026, 12, 5), "Frankfurter"
+            ),
+        }
 
     def get_rate(self, base: str, quote: str) -> CurrencyRate:
         self.requests.append((base, quote))
         if self.fail:
             raise CurrencyRateError("synthetic failure")
-        return self.rate
+        return self.rates[(base, quote)]
 
 
 def test_currency_failure_keeps_available_commodity_report_successful() -> None:
@@ -229,12 +234,14 @@ def test_currency_failure_keeps_available_commodity_report_successful() -> None:
         FinanceRunStatus.SUCCESS,
         FinanceFeatureStatus.AVAILABLE,
         CurrencyRateStatus.UNAVAILABLE,
+        CurrencyRateStatus.UNAVAILABLE,
     )
-    assert currency.requests == [("USD", "INR")]
+    assert currency.requests == [("USD", "INR"), ("EUR", "INR")]
     report = delivery.send_report.call_args.args[0]
     assert "Gold–Silver Ratio: 83.94" in report
     assert "Gold: $3,639.01 / troy oz" in report
     assert "USD/INR: Unavailable" in report
+    assert "EUR/INR: Unavailable" in report
     assert "₹" not in report
 
 
@@ -255,17 +262,79 @@ def test_one_reference_rate_is_reused_for_both_conversions() -> None:
     result = service.run(REPORT_DATE)
 
     assert result.currency_rate_status is CurrencyRateStatus.AVAILABLE
-    assert currency.requests == [("USD", "INR")]
+    assert result.eur_inr_rate_status is CurrencyRateStatus.AVAILABLE
+    assert currency.requests == [("USD", "INR"), ("EUR", "INR")]
     report = delivery.send_report.call_args.args[0]
     expected_gold = gold_usd_per_troy_ounce_to_inr_per_10g(
-        accepted.ratio.gold.price, currency.rate
+        accepted.ratio.gold.price, currency.rates[("USD", "INR")]
     )
     expected_silver = silver_usd_per_troy_ounce_to_inr_per_kg(
-        accepted.ratio.silver.price, currency.rate
+        accepted.ratio.silver.price, currency.rates[("USD", "INR")]
     )
     assert f"{format_inr_amount(expected_gold)} / 10 g" in report
     assert f"{format_inr_amount(expected_silver)} / kg" in report
+    assert "EUR/INR: ₹108.65" in report
     assert report.count("Source: Frankfurter") == 1
+
+
+@pytest.mark.parametrize(
+    ("failed_pair", "expected_usd", "expected_eur"),
+    [
+        (("USD", "INR"), CurrencyRateStatus.UNAVAILABLE, CurrencyRateStatus.AVAILABLE),
+        (("EUR", "INR"), CurrencyRateStatus.AVAILABLE, CurrencyRateStatus.UNAVAILABLE),
+    ],
+)
+def test_currency_pair_failures_are_independent(
+    failed_pair: tuple[str, str],
+    expected_usd: CurrencyRateStatus,
+    expected_eur: CurrencyRateStatus,
+) -> None:
+    feature = Mock(spec=GoldSilverRatioFeature)
+    accepted = _feature_result("accepted")
+    assert isinstance(accepted, AcceptedGoldSilverRatio)
+    feature.evaluate.return_value = accepted
+
+    class SelectiveFailureProvider(InMemoryCurrencyProvider):
+        def get_rate(self, base: str, quote: str) -> CurrencyRate:
+            self.requests.append((base, quote))
+            if (base, quote) == failed_pair:
+                raise CurrencyRateError("synthetic pair failure")
+            return self.rates[(base, quote)]
+
+    currency = SelectiveFailureProvider()
+    delivery = Mock(spec=PersonalFinanceTelegramDelivery)
+    delivery.send_report.return_value = True
+    service = PersonalFinanceApplicationService(
+        gold_silver_ratio_feature=feature,
+        currency_rate_provider=currency,
+        delivery=delivery,
+    )
+
+    result = service.run(REPORT_DATE)
+
+    assert result.status is FinanceRunStatus.SUCCESS
+    assert result.currency_rate_status is expected_usd
+    assert result.eur_inr_rate_status is expected_eur
+    assert currency.requests == [("USD", "INR"), ("EUR", "INR")]
+    report = delivery.send_report.call_args.args[0]
+    assert "Gold: $3,639.01 / troy oz" in report
+    assert "Gold\u2013Silver Ratio: 83.94" in report
+    if failed_pair == ("EUR", "INR"):
+        assert "USD/INR: \u20b990.00" in report
+        assert "EUR/INR: Unavailable" in report
+        expected_gold = gold_usd_per_troy_ounce_to_inr_per_10g(
+            accepted.ratio.gold.price, currency.rates[("USD", "INR")]
+        )
+        expected_silver = silver_usd_per_troy_ounce_to_inr_per_kg(
+            accepted.ratio.silver.price, currency.rates[("USD", "INR")]
+        )
+        assert f"{format_inr_amount(expected_gold)} / 10 g" in report
+        assert f"{format_inr_amount(expected_silver)} / kg" in report
+    else:
+        assert "USD/INR: Unavailable" in report
+        assert "EUR/INR: \u20b9108.65" in report
+        assert " / 10 g" not in report
+        assert " / kg" not in report
 
 
 @pytest.mark.parametrize(
@@ -393,6 +462,7 @@ def test_result_is_immutable_and_contains_only_statuses() -> None:
         "status",
         "gold_silver_ratio_status",
         "currency_rate_status",
+        "eur_inr_rate_status",
     ]
     with pytest.raises(FrozenInstanceError):
         result.status = FinanceRunStatus.FAILED  # type: ignore[misc]

@@ -132,8 +132,12 @@ def main() -> int:
             result.gold_silver_ratio_status.value,
         )
         _LOGGER.info(
-            "Personal Finance currency rate status: %s.",
+            "Personal Finance USD/INR rate status: %s.",
             result.currency_rate_status.value,
+        )
+        _LOGGER.info(
+            "Personal Finance EUR/INR rate status: %s.",
+            result.eur_inr_rate_status.value,
         )
         _LOGGER.info("Personal Finance run status: %s.", result.status.value)
         _LOGGER.info("Personal Finance process exit code: %d", exit_code)

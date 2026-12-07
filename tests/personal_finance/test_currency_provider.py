@@ -33,8 +33,12 @@ class Response:
 class Session:
     trust_env = True
 
-    def __init__(self, response: Response) -> None:
+    def __init__(
+        self, response: Response, base: str = "USD", quote: str = "INR"
+    ) -> None:
         self.response = response
+        self.base = base
+        self.quote = quote
 
     def __enter__(self) -> "Session":
         return self
@@ -43,7 +47,7 @@ class Session:
         return None
 
     def get(self, url: str, **kwargs: object) -> Response:
-        assert url == "https://api.frankfurter.dev/v2/rate/USD/INR"
+        assert url == f"https://api.frankfurter.dev/v2/rate/{self.base}/{self.quote}"
         assert kwargs == {"timeout": (10, 10), "allow_redirects": False}
         assert self.trust_env is False
         return self.response
@@ -62,6 +66,17 @@ def test_parses_dated_usd_inr_rate_as_decimal() -> None:
         "USD", "INR", Decimal("92.8"), date(2026, 12, 7), "Frankfurter"
     )
     factory.assert_called_once_with()
+
+
+def test_parses_dated_eur_inr_rate_as_decimal() -> None:
+    payload = {**PAYLOAD, "base": "EUR", "rate": 108.65}
+    with patch("personal_finance.currency.provider.requests.Session") as factory:
+        factory.return_value = Session(Response(payload), "EUR", "INR")
+        rate = _provider().get_rate("EUR", "INR")
+
+    assert rate == CurrencyRate(
+        "EUR", "INR", Decimal("108.65"), date(2026, 12, 7), "Frankfurter"
+    )
 
 
 @pytest.mark.parametrize(
@@ -104,6 +119,38 @@ def test_accepts_previous_business_day_within_reference_window() -> None:
         rate = _provider().get_rate("USD", "INR")
 
     assert rate.effective_date == date(2026, 12, 4)
+
+
+def test_rejects_stale_eur_inr_reference_rate() -> None:
+    payload = {**PAYLOAD, "base": "EUR", "date": "2026-12-02"}
+    with patch("personal_finance.currency.provider.requests.Session") as factory:
+        factory.return_value = Session(Response(payload), "EUR", "INR")
+        with pytest.raises(CurrencyRateError, match="stale"):
+            _provider().get_rate("EUR", "INR")
+
+
+@pytest.mark.parametrize("invalid_rate", [0, -1, True, None])
+def test_rejects_invalid_eur_inr_rate_values(invalid_rate: object) -> None:
+    payload = {**PAYLOAD, "base": "EUR", "rate": invalid_rate}
+    with patch("personal_finance.currency.provider.requests.Session") as factory:
+        factory.return_value = Session(Response(payload), "EUR", "INR")
+        with pytest.raises(CurrencyRateError):
+            _provider().get_rate("EUR", "INR")
+
+
+def test_rejects_eur_request_with_wrong_response_pair() -> None:
+    with patch("personal_finance.currency.provider.requests.Session") as factory:
+        factory.return_value = Session(Response(PAYLOAD), "EUR", "INR")
+        with pytest.raises(CurrencyRateError, match="pair did not match"):
+            _provider().get_rate("EUR", "INR")
+
+
+def test_rejects_eur_inr_rate_with_invalid_effective_date() -> None:
+    payload = {**PAYLOAD, "base": "EUR", "date": "not-a-date"}
+    with patch("personal_finance.currency.provider.requests.Session") as factory:
+        factory.return_value = Session(Response(payload), "EUR", "INR")
+        with pytest.raises(CurrencyRateError, match="invalid rate data"):
+            _provider().get_rate("EUR", "INR")
 
 
 def test_maps_network_failure_without_exposing_request_details() -> None:

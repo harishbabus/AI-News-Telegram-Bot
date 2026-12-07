@@ -25,6 +25,12 @@ from personal_finance.report import (
 )
 
 RATE = CurrencyRate("USD", "INR", Decimal("90"), date(2026, 12, 7), "Frankfurter")
+EUR_RATE = CurrencyRate(
+    "EUR", "INR", Decimal("108.65"), date(2026, 12, 7), "Frankfurter"
+)
+OTHER_DATE_EUR_RATE = CurrencyRate(
+    "EUR", "INR", Decimal("108.65"), date(2026, 12, 6), "Frankfurter"
+)
 
 
 def test_uses_exact_troy_ounce_constant_and_converts_gold_and_silver() -> None:
@@ -63,22 +69,55 @@ def test_formats_inr_with_paise_rounding_and_indian_grouping(
 
 
 def test_formats_currency_reference_date_and_attribution() -> None:
-    assert format_currency_section(RATE).content == (
+    assert format_currency_section(RATE, EUR_RATE).content == (
         "CURRENCY\n"
         "USD/INR: ₹90.00\n"
+        "EUR/INR: ₹108.65\n"
         "Rate date: 07 Dec 2026\n"
         "Source: Frankfurter"
     )
 
 
 def test_reports_currency_unavailable_without_a_fallback_rate() -> None:
-    assert format_currency_section(None).content == "CURRENCY\nUSD/INR: Unavailable"
+    assert format_currency_section(None, None).content == (
+        "CURRENCY\nUSD/INR: Unavailable\nEUR/INR: Unavailable"
+    )
+
+
+def test_formats_independent_rate_dates_when_effective_dates_differ() -> None:
+    assert format_currency_section(RATE, OTHER_DATE_EUR_RATE).content == (
+        "CURRENCY\n"
+        "USD/INR: ₹90.00\n"
+        "EUR/INR: ₹108.65\n"
+        "USD/INR rate date: 07 Dec 2026\n"
+        "EUR/INR rate date: 06 Dec 2026\n"
+        "Source: Frankfurter"
+    )
+
+
+def test_currency_pairs_fail_independently_in_report() -> None:
+    assert format_currency_section(RATE, None).content == (
+        "CURRENCY\n"
+        "USD/INR: ₹90.00\n"
+        "EUR/INR: Unavailable\n"
+        "USD/INR rate date: 07 Dec 2026\n"
+        "Source: Frankfurter"
+    )
+    assert format_currency_section(None, EUR_RATE).content == (
+        "CURRENCY\n"
+        "USD/INR: Unavailable\n"
+        "EUR/INR: ₹108.65\n"
+        "EUR/INR rate date: 07 Dec 2026\n"
+        "Source: Frankfurter"
+    )
 
 
 def test_rejects_wrong_pair_in_currency_report() -> None:
     eur_usd = CurrencyRate("EUR", "USD", Decimal("1.1"), date(2026, 12, 7), "Test")
     with pytest.raises(ValueError, match="USD/INR"):
-        format_currency_section(eur_usd)
+        format_currency_section(eur_usd, None)
+    with pytest.raises(ValueError, match="EUR/INR"):
+        format_currency_section(RATE, eur_usd)
 
 
 def test_generates_requested_compact_daily_report_example() -> None:
@@ -112,7 +151,7 @@ def test_generates_requested_compact_daily_report_example() -> None:
                     compact=True,
                 )
             ),
-            format_currency_section(RATE),
+            format_currency_section(RATE, EUR_RATE),
         ),
     )
 
@@ -136,5 +175,6 @@ INR values are converted international spot prices.
 
 CURRENCY
 USD/INR: ₹90.00
+EUR/INR: ₹108.65
 Rate date: 07 Dec 2026
 Source: Frankfurter"""
