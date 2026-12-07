@@ -60,5 +60,6 @@ def test_finance_report_is_sent_plain_text_to_the_explicit_destination() -> None
     assert payload["chat_id"] == settings.chat_id
     assert payload["text"] == report
     assert "Gold–Silver Ratio: <0.01" in payload["text"]
-    assert "Synthetic & source" in payload["text"]
+    assert "Updated: 2026-12-04 05:30:00 IST" in payload["text"]
+    assert "Synthetic & source" not in payload["text"]
     assert "parse_mode" not in payload

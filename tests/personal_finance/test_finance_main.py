@@ -26,6 +26,7 @@ from personal_finance.application import (
 from personal_finance.commodities.service import (
     GoldSilverRatioService as RealGoldSilverRatioService,
 )
+from personal_finance.currency.models import CurrencyRate
 from personal_finance.settings import (
     PersonalFinanceConfigurationError,
     load_personal_finance_settings,
@@ -464,6 +465,20 @@ def test_production_composition_offline_end_to_end(
     requests_seen: list[tuple[str, str, dict[str, Any]]] = []
     response_queue = list(api_payloads)
 
+    class OfflineCurrencyProvider:
+        def __init__(self, *, timeout: float) -> None:
+            assert timeout == 4.5
+
+        def get_rate(self, base: str, quote: str) -> CurrencyRate:
+            assert (base, quote) == ("USD", "INR")
+            return CurrencyRate(
+                "USD", "INR", Decimal("90"), date(2026, 12, 4), "Frankfurter"
+            )
+
+    monkeypatch.setattr(
+        finance_main, "FrankfurterCurrencyProvider", OfflineCurrencyProvider
+    )
+
     class QueuedSession(_Session):
         def __init__(self) -> None:
             super().__init__(response_queue)
@@ -507,7 +522,7 @@ def test_production_composition_offline_end_to_end(
         assert "Gold: $" not in report
         assert "Ratio: 80." not in report
     if scenario in {"gold_retrieval_failure", "silver_retrieval_failure"}:
-        assert "could not be retrieved" in report
+        assert "Commodity market data unavailable." in report
         assert "api.gold-api.com" not in report
     if scenario == "timestamp_skew":
         assert "timestamps differ beyond the permitted limit" in report
@@ -704,6 +719,9 @@ class Session:
     def __exit__(self, *args): return None
     def get(self, url, **kwargs):
         counts['get'] += 1
+        if '/v2/rate/USD/INR' in url:
+            return Response(200, {'date': '2026-12-04', 'base': 'USD',
+                                 'quote': 'INR', 'rate': Decimal('90')})
         symbol = url.rsplit('/', 1)[-1]
         stamp = fixed_now
         if scenario == 'degraded':
@@ -728,7 +746,10 @@ except SystemExit as result:
     assert result.code == expected, (result.code, expected)
 else:
     raise AssertionError('module execution guard did not exit')
-assert counts == {'get': int(os.environ['FINANCE_EXPECTED_GETS']),
+    expected_gets = int(os.environ['FINANCE_EXPECTED_GETS'])
+    if scenario in ('success', 'degraded', 'delivery_failure'):
+        expected_gets += 1
+    assert counts == {'get': expected_gets,
                    'post': int(os.environ['FINANCE_EXPECTED_POSTS'])}, counts
 """
     environment = os.environ.copy()
@@ -833,11 +854,19 @@ def test_composition_reuses_settings_policy_and_distinct_timeouts(
             calls["chat_id"] = chat_id
 
     class Application:
-        def __init__(self, *, gold_silver_ratio_feature: object, delivery: object):
+        def __init__(
+            self,
+            *,
+            gold_silver_ratio_feature: object,
+            currency_rate_provider: object,
+            delivery: object,
+        ):
             calls["feature"] = gold_silver_ratio_feature
+            calls["currency_provider"] = currency_rate_provider
             calls["delivery"] = delivery
 
     monkeypatch.setattr(finance_main, "GoldApiProvider", Provider)
+    monkeypatch.setattr(finance_main, "FrankfurterCurrencyProvider", Provider)
     monkeypatch.setattr(finance_main, "GoldSilverRatioService", RatioService)
     monkeypatch.setattr(finance_main, "GoldSilverRatioFeature", Feature)
     monkeypatch.setattr(finance_main, "TelegramTransport", Transport)
@@ -847,6 +876,7 @@ def test_composition_reuses_settings_policy_and_distinct_timeouts(
     finance_main._compose_application(settings)
 
     assert calls["gold_timeout"] == 4.5
+    assert isinstance(calls["currency_provider"], Provider)
     assert calls["policy"] is settings.gold_silver_ratio.freshness_policy
     assert calls["token"] == _TOKEN
     assert calls["chat_id"] == _FINANCE_CHAT

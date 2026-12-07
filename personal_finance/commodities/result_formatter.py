@@ -1,5 +1,7 @@
 """Present a typed commodity feature outcome as a report section."""
 
+from decimal import Decimal
+
 from personal_finance.commodities.feature import (
     AcceptedGoldSilverRatio,
     GoldSilverRatioFeatureResult,
@@ -28,10 +30,20 @@ _ISSUE_DESCRIPTIONS = {
 
 def format_gold_silver_ratio_result(
     result: GoldSilverRatioFeatureResult,
+    *,
+    gold_inr_per_10g: Decimal | None = None,
+    silver_inr_per_kg: Decimal | None = None,
 ) -> FinanceReportSection:
     """Render accepted quotes or explain why the current ratio is unavailable."""
     if isinstance(result, AcceptedGoldSilverRatio):
-        return FinanceReportSection(format_gold_silver_ratio(result.ratio))
+        return FinanceReportSection(
+            format_gold_silver_ratio(
+                result.ratio,
+                gold_inr_per_10g=gold_inr_per_10g,
+                silver_inr_per_kg=silver_inr_per_kg,
+                compact=True,
+            )
+        )
 
     reasons = "\n".join(
         f"- {_ISSUE_DESCRIPTIONS[issue]}" for issue in result.assessment.issues

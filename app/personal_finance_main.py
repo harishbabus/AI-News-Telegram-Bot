@@ -15,6 +15,7 @@ from personal_finance.application import (
 from personal_finance.commodities.feature import GoldSilverRatioFeature
 from personal_finance.commodities.gold_api_provider import GoldApiProvider
 from personal_finance.commodities.service import GoldSilverRatioService
+from personal_finance.currency.provider import FrankfurterCurrencyProvider
 from personal_finance.delivery import PersonalFinanceTelegramDelivery
 from personal_finance.settings import (
     PersonalFinanceConfigurationError,
@@ -80,6 +81,9 @@ def _compose_application(
     )
     return PersonalFinanceApplicationService(
         gold_silver_ratio_feature=feature,
+        currency_rate_provider=FrankfurterCurrencyProvider(
+            timeout=ratio_settings.api_timeout_seconds
+        ),
         delivery=delivery,
     )
 
@@ -126,6 +130,10 @@ def main() -> int:
         _LOGGER.info(
             "Personal Finance feature status: %s.",
             result.gold_silver_ratio_status.value,
+        )
+        _LOGGER.info(
+            "Personal Finance currency rate status: %s.",
+            result.currency_rate_status.value,
         )
         _LOGGER.info("Personal Finance run status: %s.", result.status.value)
         _LOGGER.info("Personal Finance process exit code: %d", exit_code)

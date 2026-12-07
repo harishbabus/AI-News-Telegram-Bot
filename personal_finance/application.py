@@ -12,6 +12,13 @@ from personal_finance.commodities.feature import (
 from personal_finance.commodities.result_formatter import (
     format_gold_silver_ratio_result,
 )
+from personal_finance.currency.conversion import (
+    gold_usd_per_troy_ounce_to_inr_per_10g,
+    silver_usd_per_troy_ounce_to_inr_per_kg,
+)
+from personal_finance.currency.formatter import format_currency_section
+from personal_finance.currency.models import CurrencyRate
+from personal_finance.currency.provider import CurrencyRateError, CurrencyRateProvider
 from personal_finance.delivery import PersonalFinanceTelegramDelivery
 from personal_finance.report import (
     FinanceReportSection,
@@ -32,6 +39,12 @@ class FinanceFeatureStatus(StrEnum):
     DISABLED = "DISABLED"
 
 
+class CurrencyRateStatus(StrEnum):
+    AVAILABLE = "AVAILABLE"
+    UNAVAILABLE = "UNAVAILABLE"
+    NOT_REQUESTED = "NOT_REQUESTED"
+
+
 _VALID_FEATURE_STATUSES = {
     FinanceRunStatus.SUCCESS: {FinanceFeatureStatus.AVAILABLE},
     FinanceRunStatus.DEGRADED: {FinanceFeatureStatus.UNAVAILABLE},
@@ -44,9 +57,8 @@ _VALID_FEATURE_STATUSES = {
 
 _RETRIEVAL_FAILURE_SECTION = FinanceReportSection(
     "COMMODITIES\n\n"
-    "Gold–Silver Ratio: Unavailable\n\n"
-    "Commodity market data could not be retrieved.\n\n"
-    "The current ratio has been omitted."
+    "Gold–Silver Ratio: Unavailable\n"
+    "Commodity market data unavailable."
 )
 
 
@@ -56,12 +68,15 @@ class FinanceRunResult:
 
     status: FinanceRunStatus
     gold_silver_ratio_status: FinanceFeatureStatus
+    currency_rate_status: CurrencyRateStatus = CurrencyRateStatus.NOT_REQUESTED
 
     def __post_init__(self) -> None:
         if not isinstance(self.status, FinanceRunStatus) or not isinstance(
             self.gold_silver_ratio_status, FinanceFeatureStatus
         ):
             raise TypeError("Finance run and feature statuses must use their enums.")
+        if not isinstance(self.currency_rate_status, CurrencyRateStatus):
+            raise TypeError("Currency rate status must use its enum.")
         if self.gold_silver_ratio_status not in _VALID_FEATURE_STATUSES[self.status]:
             raise ValueError("Finance run and feature statuses are incompatible.")
 
@@ -73,9 +88,11 @@ class PersonalFinanceApplicationService:
         self,
         *,
         gold_silver_ratio_feature: GoldSilverRatioFeature | None,
+        currency_rate_provider: CurrencyRateProvider | None = None,
         delivery: PersonalFinanceTelegramDelivery,
     ) -> None:
         self._gold_silver_ratio_feature = gold_silver_ratio_feature
+        self._currency_rate_provider = currency_rate_provider
         self._delivery = delivery
 
     def run(self, report_date: date) -> FinanceRunResult:
@@ -83,7 +100,9 @@ class PersonalFinanceApplicationService:
         feature = self._gold_silver_ratio_feature
         if feature is None:
             return FinanceRunResult(
-                FinanceRunStatus.SKIPPED, FinanceFeatureStatus.DISABLED
+                FinanceRunStatus.SKIPPED,
+                FinanceFeatureStatus.DISABLED,
+                CurrencyRateStatus.NOT_REQUESTED,
             )
 
         try:
@@ -91,21 +110,55 @@ class PersonalFinanceApplicationService:
         except CommodityMarketDataError:
             section = _RETRIEVAL_FAILURE_SECTION
             feature_status = FinanceFeatureStatus.UNAVAILABLE
+            result = None
         else:
-            section = format_gold_silver_ratio_result(result)
             feature_status = (
                 FinanceFeatureStatus.AVAILABLE
                 if isinstance(result, AcceptedGoldSilverRatio)
                 else FinanceFeatureStatus.UNAVAILABLE
             )
 
-        report = compose_personal_finance_report(report_date, (section,))
+        currency_rate: CurrencyRate | None = None
+        currency_status = CurrencyRateStatus.NOT_REQUESTED
+        if self._currency_rate_provider is not None:
+            currency_status = CurrencyRateStatus.UNAVAILABLE
+            try:
+                currency_rate = self._currency_rate_provider.get_rate("USD", "INR")
+            except CurrencyRateError:
+                currency_rate = None
+            else:
+                currency_status = CurrencyRateStatus.AVAILABLE
+
+        if result is not None:
+            gold_inr = silver_inr = None
+            if (
+                isinstance(result, AcceptedGoldSilverRatio)
+                and currency_rate is not None
+            ):
+                gold_inr = gold_usd_per_troy_ounce_to_inr_per_10g(
+                    result.ratio.gold.price, currency_rate
+                )
+                silver_inr = silver_usd_per_troy_ounce_to_inr_per_kg(
+                    result.ratio.silver.price, currency_rate
+                )
+            section = format_gold_silver_ratio_result(
+                result,
+                gold_inr_per_10g=gold_inr,
+                silver_inr_per_kg=silver_inr,
+            )
+
+        currency_section = format_currency_section(currency_rate)
+        report = compose_personal_finance_report(
+            report_date, (section, currency_section)
+        )
         if not self._delivery.send_report(report):
-            return FinanceRunResult(FinanceRunStatus.FAILED, feature_status)
+            return FinanceRunResult(
+                FinanceRunStatus.FAILED, feature_status, currency_status
+            )
 
         status = (
             FinanceRunStatus.SUCCESS
             if feature_status is FinanceFeatureStatus.AVAILABLE
             else FinanceRunStatus.DEGRADED
         )
-        return FinanceRunResult(status, feature_status)
+        return FinanceRunResult(status, feature_status, currency_status)

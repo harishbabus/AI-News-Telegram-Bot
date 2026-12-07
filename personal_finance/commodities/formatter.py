@@ -5,6 +5,7 @@ from decimal import ROUND_HALF_UP, Context, Decimal, localcontext
 from zoneinfo import ZoneInfo
 
 from personal_finance.commodities.models import GoldSilverRatio
+from personal_finance.currency.formatter import format_inr_amount
 
 _DISPLAY_ZONE = ZoneInfo("Asia/Kolkata")
 _HALF_CENT = Decimal("0.005")
@@ -36,8 +37,14 @@ def _format_quote_provenance(ratio: GoldSilverRatio) -> str:
     )
 
 
-def format_gold_silver_ratio(ratio: GoldSilverRatio) -> str:
-    """Render the commodities section with prices, ratio, and quote provenance."""
+def format_gold_silver_ratio(
+    ratio: GoldSilverRatio,
+    *,
+    gold_inr_per_10g: Decimal | None = None,
+    silver_inr_per_kg: Decimal | None = None,
+    compact: bool = False,
+) -> str:
+    """Render a ratio, optionally in the compact Telegram presentation."""
     gold, silver = ratio.gold, ratio.silver
     # Keep enough guard digits to distinguish values near a half-cent boundary,
     # even for quotes with long coefficients or a very large resulting ratio.
@@ -57,24 +64,47 @@ def format_gold_silver_ratio(ratio: GoldSilverRatio) -> str:
         ratio_amount = _format_amount(ratio.ratio)
 
     unit = gold.unit.strip()
-    equivalent = ratio_amount.replace("<", "less than ", 1)
     if unit.casefold() in _TROY_OUNCE_LABELS:
         unit = "troy oz"
-        explanation = (
-            "One troy ounce of gold is equivalent in value to "
-            f"{equivalent} troy ounces of silver."
-        )
-    else:
-        explanation = (
-            f"One unit of gold ({unit}) is equivalent in value to "
-            f"{equivalent} units of silver ({unit})."
+    if not compact:
+        equivalent = ratio_amount.replace("<", "less than ", 1)
+        if gold.unit.casefold() in _TROY_OUNCE_LABELS:
+            explanation = (
+                "One troy ounce of gold is equivalent in value to "
+                f"{equivalent} troy ounces of silver."
+            )
+        else:
+            explanation = (
+                f"One unit of gold ({gold.unit.strip()}) is equivalent in value to "
+                f"{equivalent} units of silver ({gold.unit.strip()})."
+            )
+        return (
+            "COMMODITIES\n\n"
+            f"Gold: {gold_amount} / {unit}\n"
+            f"Silver: {silver_amount} / {unit}\n\n"
+            f"Gold–Silver Ratio: {ratio_amount}\n\n"
+            f"{explanation}\n\n"
+            f"{_format_quote_provenance(ratio)}"
         )
 
+    gold_lines = [f"Gold: {gold_amount} / {unit}"]
+    silver_lines = [f"Silver: {silver_amount} / {unit}"]
+    with localcontext(Context(prec=precision, rounding=ROUND_HALF_UP)):
+        if gold_inr_per_10g is not None:
+            gold_lines.append(f"{format_inr_amount(gold_inr_per_10g)} / 10 g")
+        if silver_inr_per_kg is not None:
+            silver_lines.append(f"{format_inr_amount(silver_inr_per_kg)} / kg")
+    gold_lines.append(f"Updated: {_format_updated_at(gold.timestamp)}")
+    silver_lines.append(f"Updated: {_format_updated_at(silver.timestamp)}")
     return (
         "COMMODITIES\n\n"
-        f"Gold: {gold_amount} / {unit}\n"
-        f"Silver: {silver_amount} / {unit}\n\n"
-        f"Gold–Silver Ratio: {ratio_amount}\n\n"
-        f"{explanation}\n\n"
-        f"{_format_quote_provenance(ratio)}"
+        + "\n".join(gold_lines)
+        + "\n\n"
+        + "\n".join(silver_lines)
+        + f"\n\nGold–Silver Ratio: {ratio_amount}"
+        + (
+            "\n\nINR values are converted international spot prices."
+            if gold_inr_per_10g is not None and silver_inr_per_kg is not None
+            else ""
+        )
     )

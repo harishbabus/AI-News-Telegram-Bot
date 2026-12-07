@@ -40,10 +40,8 @@ def test_composes_one_unavailable_section_for_explicit_date() -> None:
     assert compose_personal_finance_report(date(2026, 1, 2), sections) == (
         "PERSONAL FINANCE — DAILY UPDATE\n\n"
         "Report date: 02 January 2026\n\n"
-        "━━━━━━━━━━━━━━━━━━━━━━━━\n\n"
         "EQUITIES\n\n"
-        "Data unavailable.\n\n"
-        "━━━━━━━━━━━━━━━━━━━━━━━━"
+        "Data unavailable."
     )
 
 
@@ -55,13 +53,10 @@ def test_composes_multiple_generic_sections_without_mutating_order() -> None:
     expected = (
         "PERSONAL FINANCE — DAILY UPDATE\n\n"
         "Report date: 04 December 2026\n\n"
-        "━━━━━━━━━━━━━━━━━━━━━━━━\n\n"
         "CURRENCIES\n"
         "EUR/USD: 1.10\n\n"
-        "━━━━━━━━━━━━━━━━━━━━━━━━\n\n"
         "EQUITIES\n\n"
-        "  Example  index: 100\n\n"
-        "━━━━━━━━━━━━━━━━━━━━━━━━"
+        "  Example  index: 100"
     )
 
     assert compose_personal_finance_report(report_date, sections) == expected

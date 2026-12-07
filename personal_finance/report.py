@@ -18,7 +18,7 @@ _MONTH_NAMES = (
     "November",
     "December",
 )
-_DIVIDER = "━━━━━━━━━━━━━━━━━━━━━━━━"
+_TITLE = "PERSONAL FINANCE — DAILY UPDATE"
 
 
 @dataclass(frozen=True, slots=True)
@@ -45,9 +45,5 @@ def compose_personal_finance_report(
 
     month = _MONTH_NAMES[report_date.month - 1]
     date_label = f"{report_date.day:02d} {month} {report_date.year:04d}"
-    separator = f"\n\n{_DIVIDER}\n\n"
-    body = separator.join(section.content for section in sections)
-    return (
-        "PERSONAL FINANCE — DAILY UPDATE\n\n"
-        f"Report date: {date_label}{separator}{body}\n\n{_DIVIDER}"
-    )
+    body = "\n\n".join(section.content for section in sections)
+    return f"{_TITLE}\n\nReport date: {date_label}\n\n{body}"

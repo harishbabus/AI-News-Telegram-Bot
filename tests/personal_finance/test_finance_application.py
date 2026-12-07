@@ -7,6 +7,7 @@ from unittest.mock import Mock, patch
 import pytest
 
 from personal_finance.application import (
+    CurrencyRateStatus,
     FinanceFeatureStatus,
     FinanceRunResult,
     FinanceRunStatus,
@@ -32,6 +33,16 @@ from personal_finance.commodities.result_formatter import (
     format_gold_silver_ratio_result,
 )
 from personal_finance.commodities.service import GoldSilverRatioService
+from personal_finance.currency.conversion import (
+    gold_usd_per_troy_ounce_to_inr_per_10g,
+    silver_usd_per_troy_ounce_to_inr_per_kg,
+)
+from personal_finance.currency.formatter import (
+    format_currency_section,
+    format_inr_amount,
+)
+from personal_finance.currency.models import CurrencyRate
+from personal_finance.currency.provider import CurrencyRateError
 from personal_finance.delivery import PersonalFinanceTelegramDelivery
 from personal_finance.report import (
     FinanceReportSection,
@@ -47,10 +58,7 @@ PRIVATE_ERROR = "synthetic-token-url / synthetic-chat / raw-response-detail"
 RETRIEVAL_SECTION = """COMMODITIES
 
 Gold–Silver Ratio: Unavailable
-
-Commodity market data could not be retrieved.
-
-The current ratio has been omitted."""
+Commodity market data unavailable."""
 RUN_CASES = [
     ("accepted", True, FinanceRunStatus.SUCCESS, FinanceFeatureStatus.AVAILABLE),
     ("accepted", False, FinanceRunStatus.FAILED, FinanceFeatureStatus.AVAILABLE),
@@ -131,7 +139,10 @@ def test_run_evaluates_formats_composes_and_delivers_once(
         feature_result = _feature_result(scenario)
         feature.evaluate.return_value = feature_result
         section = format_gold_silver_ratio_result(feature_result)
-    expected_report = compose_personal_finance_report(REPORT_DATE, (section,))
+    currency_section = format_currency_section(None)
+    expected_report = compose_personal_finance_report(
+        REPORT_DATE, (section, currency_section)
+    )
     service = PersonalFinanceApplicationService(
         gold_silver_ratio_feature=feature, delivery=delivery
     )
@@ -155,8 +166,10 @@ def test_run_evaluates_formats_composes_and_delivers_once(
     if scenario == "retrieval error":
         render.assert_not_called()
     else:
-        render.assert_called_once_with(feature_result)
-    compose.assert_called_once_with(REPORT_DATE, (section,))
+        render.assert_called_once_with(
+            feature_result, gold_inr_per_10g=None, silver_inr_per_kg=None
+        )
+    compose.assert_called_once_with(REPORT_DATE, (section, currency_section))
     delivery.send_report.assert_called_once_with(expected_report)
     assert PRIVATE_ERROR not in expected_report
     assert PRIVATE_ERROR not in caplog.text
@@ -181,6 +194,78 @@ def test_disabled_feature_skips_report_and_delivery() -> None:
     render.assert_not_called()
     compose.assert_not_called()
     delivery.send_report.assert_not_called()
+
+
+class InMemoryCurrencyProvider:
+    def __init__(self, *, fail: bool = False) -> None:
+        self.fail = fail
+        self.requests: list[tuple[str, str]] = []
+        self.rate = CurrencyRate(
+            "USD", "INR", Decimal("90"), date(2026, 12, 5), "Frankfurter"
+        )
+
+    def get_rate(self, base: str, quote: str) -> CurrencyRate:
+        self.requests.append((base, quote))
+        if self.fail:
+            raise CurrencyRateError("synthetic failure")
+        return self.rate
+
+
+def test_currency_failure_keeps_available_commodity_report_successful() -> None:
+    feature = Mock(spec=GoldSilverRatioFeature)
+    feature.evaluate.return_value = _feature_result("accepted")
+    currency = InMemoryCurrencyProvider(fail=True)
+    delivery = Mock(spec=PersonalFinanceTelegramDelivery)
+    delivery.send_report.return_value = True
+    service = PersonalFinanceApplicationService(
+        gold_silver_ratio_feature=feature,
+        currency_rate_provider=currency,
+        delivery=delivery,
+    )
+
+    result = service.run(REPORT_DATE)
+
+    assert result == FinanceRunResult(
+        FinanceRunStatus.SUCCESS,
+        FinanceFeatureStatus.AVAILABLE,
+        CurrencyRateStatus.UNAVAILABLE,
+    )
+    assert currency.requests == [("USD", "INR")]
+    report = delivery.send_report.call_args.args[0]
+    assert "Gold–Silver Ratio: 83.94" in report
+    assert "Gold: $3,639.01 / troy oz" in report
+    assert "USD/INR: Unavailable" in report
+    assert "₹" not in report
+
+
+def test_one_reference_rate_is_reused_for_both_conversions() -> None:
+    feature = Mock(spec=GoldSilverRatioFeature)
+    accepted = _feature_result("accepted")
+    assert isinstance(accepted, AcceptedGoldSilverRatio)
+    feature.evaluate.return_value = accepted
+    currency = InMemoryCurrencyProvider()
+    delivery = Mock(spec=PersonalFinanceTelegramDelivery)
+    delivery.send_report.return_value = True
+    service = PersonalFinanceApplicationService(
+        gold_silver_ratio_feature=feature,
+        currency_rate_provider=currency,
+        delivery=delivery,
+    )
+
+    result = service.run(REPORT_DATE)
+
+    assert result.currency_rate_status is CurrencyRateStatus.AVAILABLE
+    assert currency.requests == [("USD", "INR")]
+    report = delivery.send_report.call_args.args[0]
+    expected_gold = gold_usd_per_troy_ounce_to_inr_per_10g(
+        accepted.ratio.gold.price, currency.rate
+    )
+    expected_silver = silver_usd_per_troy_ounce_to_inr_per_kg(
+        accepted.ratio.silver.price, currency.rate
+    )
+    assert f"{format_inr_amount(expected_gold)} / 10 g" in report
+    assert f"{format_inr_amount(expected_silver)} / kg" in report
+    assert report.count("Source: Frankfurter") == 1
 
 
 @pytest.mark.parametrize(
@@ -307,6 +392,7 @@ def test_result_is_immutable_and_contains_only_statuses() -> None:
     assert [field.name for field in fields(result)] == [
         "status",
         "gold_silver_ratio_status",
+        "currency_rate_status",
     ]
     with pytest.raises(FrozenInstanceError):
         result.status = FinanceRunStatus.FAILED  # type: ignore[misc]
@@ -400,7 +486,8 @@ def test_offline_application_pipeline(
         return
     assert "Gold–Silver Ratio: Unavailable" in report
     assert "Gold:" not in report and "Silver:" not in report and "83.94" not in report
-    assert "The current ratio has been omitted." in report
+    if scenario != "retrieval error":
+        assert "The current ratio has been omitted." in report
     if scenario == "retrieval error":
         assert RETRIEVAL_SECTION in report
         assert "updated:" not in report and "source:" not in report.lower()
@@ -410,4 +497,4 @@ def test_offline_application_pipeline(
         assert "Gold updated: 2026-12-04 15:10:59 IST" in report
         assert "Silver updated: 2026-12-04 15:11:44 IST" in report
         assert "Gold source: Gold test source" in report
-        assert "Silver source: Silver test source" in report
+    assert "USD/INR: Unavailable" in report

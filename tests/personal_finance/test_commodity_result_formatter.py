@@ -92,9 +92,14 @@ def test_accepted_result_delegates_and_preserves_literal_small_value(
 
     section = format_gold_silver_ratio_result(result)
 
-    accepted_formatter.assert_called_once_with(result.ratio)
+    accepted_formatter.assert_called_once_with(
+        result.ratio,
+        gold_inr_per_10g=None,
+        silver_inr_per_kg=None,
+        compact=True,
+    )
     assert isinstance(section, FinanceReportSection)
-    assert section.content == format_gold_silver_ratio(result.ratio)
+    assert section.content == format_gold_silver_ratio(result.ratio, compact=True)
     assert "Gold: <$0.01 / troy oz" in section.content
     assert "Gold–Silver Ratio: <0.01" in section.content
 
@@ -171,23 +176,15 @@ def test_offline_pipeline_composes_complete_accepted_report(
 
 Report date: 04 December 2026
 
-━━━━━━━━━━━━━━━━━━━━━━━━
-
 COMMODITIES
 
 Gold: $3,639.01 / troy oz
+Updated: 2026-12-04 15:11:44 IST
+
 Silver: $43.35 / troy oz
+Updated: 2026-12-04 15:11:44 IST
 
-Gold–Silver Ratio: 83.94
-
-One troy ounce of gold is equivalent in value to 83.94 troy ounces of silver.
-
-Source: Gold API
-
-Gold updated: 2026-12-04 15:11:44 IST
-Silver updated: 2026-12-04 15:11:44 IST
-
-━━━━━━━━━━━━━━━━━━━━━━━━"""
+Gold–Silver Ratio: 83.94"""
 
 
 def test_offline_pipeline_composes_rejected_report_with_optional_other_section(
@@ -204,8 +201,6 @@ def test_offline_pipeline_composes_rejected_report_with_optional_other_section(
 
 Report date: 04 December 2026
 
-━━━━━━━━━━━━━━━━━━━━━━━━
-
 COMMODITIES
 
 Gold–Silver Ratio: Unavailable
@@ -221,14 +216,9 @@ Source: Gold API
 Gold updated: 2026-12-04 14:30:00 IST
 Silver updated: 2026-12-04 15:11:44 IST
 
-The current ratio has been omitted.
-
-━━━━━━━━━━━━━━━━━━━━━━━━"""
+The current ratio has been omitted."""
 
     mixed = compose_personal_finance_report(
         REPORT_DATE, [section, FinanceReportSection("EQUITIES\n\nExample index: 100")]
     )
-    assert (
-        mixed
-        == report + "\n\nEQUITIES\n\nExample index: 100\n\n━━━━━━━━━━━━━━━━━━━━━━━━"
-    )
+    assert mixed == report + "\n\nEQUITIES\n\nExample index: 100"
