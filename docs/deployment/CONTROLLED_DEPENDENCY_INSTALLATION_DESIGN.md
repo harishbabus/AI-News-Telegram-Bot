@@ -1,6 +1,8 @@
 # D.3.3.1 — Controlled dependency installation contract and inventory
 
-**Status:** Design proposed; dependency installation is not implemented by this document. D.3.2 is accepted within its defined Linux verification scope. This document does not authorize package-index access, artifact downloads, production installation, or deployment.
+**Status:** D.3.3.1 design completed. D.3.3.2 is **ACCEPTED / Linux verified** only as a fail-closed installer foundation; operational dependency installation remains disabled. This document does not authorize package-index access, artifact downloads, production installation, or deployment.
+
+D.3.3.3.1 source-build exception findings and proposed architecture are recorded in [CONTROLLED_SOURCE_BUILD_EXCEPTION_DESIGN.md](CONTROLLED_SOURCE_BUILD_EXCEPTION_DESIGN.md). This design does not approve or activate an artifact source.
 
 The labels below distinguish evidence: **VERIFIED** means observed in committed source, manifests, local installed metadata, or previously reviewed hosted logs; **NOT VERIFIED** means the available evidence cannot establish it; **PROPOSED** is a design choice for review; **DEFERRED** belongs to a later phase or production-readiness gate.
 
@@ -230,7 +232,7 @@ D.3.3 implementation acceptance requires: runtime-only exact manifest; fixed can
 
 ## D.3.3.2 local implementation record
 
-**Status:** The private offline installer interface and permanent offline tests are implemented locally. Linux behavior is **NOT VERIFIED**. The interface does not install the runtime dependencies in this repository state: no approved offline wheel source has been provisioned, so the production resolver raises `dependency_offline_artifacts_unavailable` before spawning pip. The synthetic success tests replace only that resolver and the installer-stage process result; they do not install a package or establish artifact approval.
+**Historical status at the local implementation checkpoint (superseded by the V.4 acceptance below):** The private offline installer interface and permanent offline tests were implemented locally; Linux behavior had not yet been verified. The interface does not install the runtime dependencies in this repository state: no approved offline wheel source has been provisioned, so the production resolver raises `dependency_offline_artifacts_unavailable` before spawning pip. The synthetic success tests replace only that resolver and the installer-stage process result; they do not install a package or establish artifact approval.
 
 ### Implemented state and attempt contract
 
@@ -284,7 +286,7 @@ The shared 64 KiB bound applies to committed runtime manifest reads only; Git tr
 
 ## D.3.3.2-C corrective implementation record
 
-**Status:** Local implementation and Windows validation only; Linux verification remains pending. The production artifact resolver remains unconditionally disabled. No package installation, artifact download, or source build occurred.
+**Historical status at the local implementation checkpoint (superseded by V.4 below):** Windows validation was complete and Linux verification was pending. The production artifact resolver remains unconditionally disabled. No package installation, artifact download, or source build occurred.
 
 ### I2 — bounded committed runtime-manifest reads
 
@@ -296,7 +298,7 @@ The bound prevents full retrieval of an oversized runtime-manifest blob after Gi
 
 #### C-R1 replacement-regression correction
 
-**Implemented locally; Linux verification pending.** The deterministic regression `test_installer_rejects_materialized_manifest_replacement_before_launch` replaces the materialized manifest after its first safe descriptor read. The subsequent `_validate_existing_release` call reaches `_verify_materialized_source`, which compares the replacement bytes with the committed blob and reports `candidate_source_mismatch` before the later installer-level `runtime_manifest_changed` comparison. The test now asserts that actual sanitized category. Production validation order and exception handling are unchanged; the installer-stage subprocess remains forbidden by the test. This establishes detection at the materialized-source boundary within the trusted cooperating-filesystem model, not resistance to every same-UID race. C-R1 is locally corrected, not Linux verified or closed.
+**Historical status at the C-R corrective checkpoint (superseded by V.4 below):** The deterministic regression `test_installer_rejects_materialized_manifest_replacement_before_launch` replaces the materialized manifest after its first safe descriptor read. The subsequent `_validate_existing_release` call reaches `_verify_materialized_source`, which compares the replacement bytes with the committed blob and reports `candidate_source_mismatch` before the later installer-level `runtime_manifest_changed` comparison. The test asserts that actual sanitized category. Production validation order and exception handling are unchanged; the installer-stage subprocess remains forbidden by the test. This establishes detection at the materialized-source boundary within the trusted cooperating-filesystem model, not resistance to every same-UID race. C-R1 is now CLOSED / Linux verified as recorded below.
 
 ### I3 — documentation status corrected
 
@@ -320,6 +322,50 @@ Run 47749666582 (run 20, attempt 1) tested checkpoint `4d2d6757b99f3c5b756ea864d
 
 **F6 — corrected locally; Linux verification pending.** The test now asserts both interruption boundaries: the installer preflight raises `dependency_attempt_interrupted` before a writer launch, and the enclosing attempt context propagates the still-latched interruption after cleanup. A body-completion assertion ensures the outer expectation cannot mask a failure before the one-shot, no-launch, and guard assertions execute. After context exit, the test verifies original SIGINT/SIGTERM handler restoration, guard/environment/workspace cleanup, and exact source-prepared metadata preservation with schema version 1. Production signal, cleanup, guard, and lock behavior is unchanged. The permanent inventory remains 697; no test was added. The corrected Linux-only node has not run locally on Windows and must pass on both hosted runtimes before F6 can be closed.
 
+Historical status at this phase was pending Linux revalidation; it is superseded by the final V.4 result below.
+
 **I1 remains OPEN — mandatory before artifact-source activation or real installation.** The aggregate 960-second preparation deadline remains unimplemented. The offline artifact resolver remains hard-disabled. D.3.3.2 is not Linux accepted; D.3.3 is not complete.
 
 Local V.3C validation on Windows Python 3.14.5: the corrected node collected and was skipped by its Linux-only marker; dependency preparation collected 118 (33 passed, 85 skipped), release preparation 50 (all skipped), exact-SHA input validation 28 passed, Personal Finance 338 passed, and the full suite collected 697 (518 passed, 179 skipped, zero failed). Ruff, Black, strict MyPy, pip check, Python 3.12 grammar parsing, and diff check passed. Overall statement coverage was 7,110 statements (4,592 covered, 2,518 missing; 65%); Personal Finance was 408/408 (100%). The existing Google GenAI `_UnionGenericAlias` Python 3.17 deprecation warning appeared. The corrected Linux-only test remains unexecuted locally; hosted Linux revalidation is required.
+
+## D.3.3.2-V.4 — Formal scoped Linux acceptance
+
+**Status: ACCEPTED / Linux verified**, limited to the implemented fail-closed installer foundation and exact checkpoint `1189fe283ff8025120044238a4a3605aa1048359`. Quality and Deployment Gate run 47759134317 (run 21, attempt 1; push to `validation/linux-runner-infrastructure`) completed successfully. Static-quality job 146429255322, Python 3.12 job 146429255571, and Python 3.14 job 146429255606 succeeded; production deployment job 146430341455 was skipped.
+
+Both regression jobs used Ubuntu 26.04.1 LTS (`ubuntu-26.04`), Git 2.56.1, and Pytest 9.1.1:
+
+| Runtime | Collected | Passed | Failed | Skipped | Deselected | Warnings | Duration | Statements | Covered | Missing | Coverage |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| CPython 3.12.16 | 697 | 697 | 0 | 0 | 0 | 0 | 91.02 s | 7,153 | 6,796 | 357 | 95% |
+| CPython 3.14.10 | 697 | 697 | 0 | 0 | 0 | 1 | 145.00 s | 7,110 | 6,753 | 357 | 95% |
+
+The one Python 3.14 warning is the existing Google GenAI SDK `_UnionGenericAlias` deprecation; it is unrelated to this implementation. Component statement coverage:
+
+| Component | Statements | Covered | Missing | Coverage |
+| --- | ---: | ---: | ---: | ---: |
+| `scripts/prepare_dependencies.py` | 680 | 586 | 94 | 86% |
+| `scripts/prepare_release.py` | 486 | 410 | 76 | 84% |
+| `tests/test_prepare_dependencies.py` | 976 | 949 | 27 | 97% |
+| `app/personal_finance_main.py` | 78 | 78 | 0 | 100% |
+| `telegram/transport.py` | 56 | 56 | 0 | 100% |
+| `app/main.py` | 71 | 69 | 2 | 97% |
+
+These are statement-coverage measurements, not branch coverage or Bash-source coverage. The logs provide module-level pytest progress, not a printed individual PASSED line for every testcase. F6 closure is supported by the complete passing 697-case suites and the reviewed committed test, not a claimed individually printed F6 result. JUnit zero-skip validation succeeded through the configured regression step; raw JUnit XML was not independently inspected.
+
+The accepted scope includes live-attempt and one-shot installer controls; existing lock, writer-guard, supervision, interruption and cleanup contracts; exact committed runtime manifest binding, bounded reads, parsing and attempt-owned snapshot; replacement and hard-link rejection; fixed offline wheel-only invocation with `PIP_NO_INDEX=1`; immediate strict environment/source revalidation; schema v1 preservation; and protection of active and previous releases. `_approved_offline_wheelhouse(...)` unconditionally raises `dependency_offline_artifacts_unavailable`: no artifact source, online mode, caller/environment bypass, source-build exception, or automatic installation retry exists. No schema v2 metadata was published and no release was activated. The CI workflow's dependency installation prepares its test environment; it is not operational candidate dependency installation and provides no evidence of candidate-install readiness.
+
+Finding closure at this gate: I2, I4A, I4B, I4C, I4D, C-R1 and F6 are **CLOSED / Linux verified**; I3 is **CLOSED**. The earlier failure remains part of the record: run 47749666582 on checkpoint `4d2d6757b99f3c5b756ea864d9a23aadb078ed86` had 696 passed and one F6 teardown-expectation failure on each runtime; the test-only correction is included in the accepted checkpoint. V.3E, V.3F and V.4 are complete.
+
+### I1 and operational readiness remain open
+
+**I1 — OPEN / mandatory before artifact-source activation or real installation.** The aggregate 960-second preparation deadline remains unimplemented. Existing stage timeouts do not provide aggregate accounting, remaining-budget propagation, lock-acquisition accounting, termination/cleanup reserves, or safe deadline-exhaustion recovery.
+
+Operational installation remains disabled. The approved offline artifact source, complete Linux runtime/transitive resolution, artifact identity and provenance, artifact hashes and compatibility evidence, the exact `sgmllib3k` source-build exception, OS-level installer and descendant egress enforcement, production resource validation, and Oracle VM compatibility remain unresolved. D.3.4 dependency integrity, D.3.5 schema v2 metadata, shared configuration validation, activation, rollback/recovery, orchestration, and production readiness remain deferred. Retain the trusted cooperating-filesystem and same-UID assumptions, detached-descendant limits, host-crash durability requirements, and administrative recovery requirements for persistent writer guards. No Oracle VM validation, operational package installation, production application execution, Telegram delivery, or Gold API execution occurred.
+
+The Actions workflow catalog retained an active entry for the removed temporary diagnostic workflow, but its workflow file was absent from `main` and the verified validation checkpoint; no diagnostic run was reported for the exact corrective SHA. Production deployment skip is workflow-metadata evidence, not direct production-system verification. Repository administration settings and external systems were not independently verified. **D.3.3 remains incomplete; the current installer is not production-ready.**
+
+Next proposed gate: a separately authorized D.3.3.3 design and provenance review for the `sgmllib3k` source-build exception. That review must not approve or activate an artifact source.
+
+### D.3.3.3.1A - dependency strategy investigation
+
+A read-only metadata review identified Feedparser 6.0.14 with `feedparser-sgmllib` 2.1.0 as a leading compatibility-test candidate that may avoid the current `sgmllib3k` source-build issue. This is not a dependency decision, artifact approval, resolver result, or operational installation authorization. Preserve the controlled source-build exception design as fallback until a separately authorized strategy decision. No requirements were changed; `_approved_offline_wheelhouse(...)` remains hard-disabled, and I1 remains **OPEN - mandatory before artifact-source activation or real candidate installation**. Investigation evidence and limitations are recorded in [Feedparser Dependency Upgrade Feasibility](FEEDPARSER_DEPENDENCY_UPGRADE_FEASIBILITY.md).

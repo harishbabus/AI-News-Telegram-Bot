@@ -43,12 +43,13 @@ jobs:
 
       - name: Validate runner shell syntax and source files
         run: |
-          bash -n scripts/run.sh scripts/run_personal_finance.sh scripts/runner_common.sh
+          bash -n scripts/deploy.sh scripts/run.sh scripts/run_personal_finance.sh scripts/runner_common.sh
           python - <<'PY'
           from pathlib import Path
           import subprocess
 
           paths = (
+              Path("scripts/deploy.sh"),
               Path("scripts/run.sh"),
               Path("scripts/run_personal_finance.sh"),
               Path("scripts/runner_common.sh"),

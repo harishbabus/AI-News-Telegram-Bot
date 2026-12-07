@@ -19,7 +19,7 @@ AI News is a one-shot Python application. The composition root is `app/main.py` 
 | `personal_finance/application.py` | Orchestrates one Finance run using the injected feature and delivery adapter. Reports data availability and delivery outcomes separately. |
 | `telegram/`, `mailer/` | Configuration-independent Telegram HTTP transport, an AI News compatibility wrapper, and email SMTP delivery. The mailer also renders the briefing HTML. |
 | `tests/` | Pytest tests and shared article, feed, and provider fixtures. Mocks replace external dependencies in unit tests. |
-| `scripts/`, `.github/workflows/` | Independent VM application runners, cron definition, deployment tooling, scheduled Actions run, and automated quality checks. |
+| `scripts/`, `.github/workflows/` | Independent VM application runners, cron definition, conventional deployment tooling, and automated quality checks. |
 | `docs/` | Engineering context, operational guides, and module documentation. |
 | Root dependency files and `pyproject.toml` | Pinned runtime and dev dependencies, Ruff and strict mypy configuration. Black uses its defaults. |
 
@@ -27,7 +27,7 @@ AI News is a one-shot Python application. The composition root is `app/main.py` 
 
 ```mermaid
 flowchart LR
-    Job[VM cron or GitHub Actions] --> Main[app.main]
+    Job[VM cron] --> Main[app.main]
     Main --> RSS[RSS fetch and deduplication]
     Main --> Curate[Editorial scoring and verification]
     Main --> Factory[ProviderFactory]
@@ -81,8 +81,8 @@ sequenceDiagram
 - `app.settings` calls its loader when imported. The app requires Telegram credentials and the selected provider key. Email is opt-in and requires sender, recipient, and password when enabled. SMTP port conversion always happens. `app.config` exports compatibility constants used by Telegram and provider adapters.
 - `ProviderFactory.get_provider()` resolves the adapter from the configured provider name. The entry point passes the same typed provider instance to `summarize_news` and `generate_daily_briefing`. The services can accept mock providers. Adapter construction still reads global credential configuration.
 - The AI News wrapper `send_message(message: str) -> bool` passes the configured bot token and chat ID to shared Telegram transport with HTML mode and the existing 30-second timeout. The standard INFO logger timestamps progress and failures. `scripts/run.sh` preserves `logs/cron.log`; `scripts/run_personal_finance.sh` appends to a separate Finance log. Both record sanitized runner events separately and use the same stable advisory lock.
-- The local virtual environment uses Python 3.14. The local quality workflow tests Python 3.12 and 3.14, and runs Ruff, Black, and strict MyPy once on Python 3.14. The [daily Actions workflow](../.github/workflows/daily.yml) remains unchanged for controlled scheduler migration. Ruff targets Python 3.12 and mypy targets 3.14.
-- The local target no longer contains a separate push-triggered deployment workflow. The consolidated [quality and deployment workflow](../.github/workflows/quality.yml) has a hard-disabled deployment job; hosted workflow state is unchanged until an approved push. The legacy deployment script remains in place but is not invoked by the inactive job. The VM cron template runs the AI News runner explicitly through Bash. See the [deployment and scheduler audit](deployment/DEPLOYMENT_AND_SCHEDULER_AUDIT.md).
+- The local virtual environment uses Python 3.14. The quality workflow tests Python 3.12 and 3.14, and runs Ruff, Black, and strict MyPy once on Python 3.14. The former scheduled Actions digest file was removed from the validation branch; VM cron is the intended production scheduler. Ruff targets Python 3.12 and mypy targets 3.14.
+- The validation branch has no automatic deployment workflow. The consolidated [quality and deployment workflow](../.github/workflows/quality.yml) retains a hard-disabled deployment job. `scripts/deploy.sh` accepts an explicit full commit, uses the shared runner lock, and refuses dependency manifest changes; it does not install packages. The VM cron template runs the AI News runner explicitly through Bash. Local `main` still contains the legacy ungated deployment workflow until a reviewed integration removes or neutralizes it. See the [MVP deployment runbook](deployment/PERSONAL_FINANCE_MVP_DEPLOYMENT_RUNBOOK.md) and the historical [deployment and scheduler audit](deployment/DEPLOYMENT_AND_SCHEDULER_AUDIT.md).
 
 ### Telegram transport
 
@@ -97,7 +97,7 @@ Before Phase 1.11, `telegram.bot.send_message(message)` imported AI News credent
 - The AI News compatibility wrapper still selects its configured destination. Finance callers can bind an explicit destination through the adapter. Production wiring, bot permissions, and verification of destination identity remain integration tasks.
 - Failed Telegram sends are logged but their return values are ignored by the orchestration loop. The outer exception handler logs unexpected failures without explicitly returning a failing exit status.
 - Best-effort publisher verification, in-memory deduplication, sequential RSS fetches, and hard splitting of long HTML paragraphs remain limitations.
-- VM cron and GitHub Actions schedules can overlap if both are active and use the same UTC schedule. The two workflows use different Python versions, and the deploy workflow is triggered separately from quality CI.
+- The historical Actions digest schedule could overlap the VM cron until the validation branch is integrated and any hosted duplicate is confirmed disabled. The VM cron is the intended sole production scheduler; remote workflow enablement and current run history were not checked in this stage.
 
 ### Personal Finance domain
 

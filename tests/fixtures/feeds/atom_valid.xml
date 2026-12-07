@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<feed xmlns="http://www.w3.org/2005/Atom"
+      xml:base="https://feeds.example.test/base/">
+  <title>Example Atom</title>
+  <author><name>Atom Example Press</name></author>
+  <entry>
+    <title>Unicode 東京</title>
+    <id>tag:example.test,2026:atom-one</id>
+    <link rel="alternate" href="articles/one"/>
+    <published>2026-09-04T09:30:00-01:00</published>
+    <updated>2026-09-04T11:00:00+00:00</updated>
+    <summary type="html">&lt;p&gt;Summary &amp;amp; more&lt;/p&gt;</summary>
+    <content type="html">&lt;div&gt;Body &lt;strong&gt;text&lt;/strong&gt;&lt;/div&gt;</content>
+  </entry>
+</feed>

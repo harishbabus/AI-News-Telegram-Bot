@@ -379,3 +379,34 @@ F1–F5 are resolved within the tested scope: F1 hosted interpreter fixture comp
 The accepted contract covers exact-release eligibility, selected-interpreter trust, final-path venv creation, the four allowlisted activation-script modes, strict environment and interpreter validation, supported alias handling, lock and writer-guard integration, supervised process handling, attempt-owned cleanup, and preservation of schema v1 source-prepared metadata. No unimplemented functionality is included in this acceptance. Historical failed runs and temporary diagnostic findings remain in this record; the temporary diagnostic infrastructure remains removed. Earlier phase entries describing D.3.2 as pending reflect the state at those checkpoints and are superseded by this formal V.4 acceptance.
 
 Deferred requirements remain: trusted cooperating filesystem and same-UID assumptions; detached descendant containment limitations; administrative recovery for unresolved writer guards; host interruption and crash-durability requirements; production Oracle VM Git/interpreter compatibility; production resource budgets; installer and descendant network-egress enforcement; dependency artifact provenance and source-build exception controls; persistent dependency metadata transition; shared configuration validation; atomic activation; rollback/failure recovery; deployment orchestration; and production readiness verification. No production dependency installation, application execution, Telegram delivery, or Gold API execution occurred. D.3.3 — Controlled Dependency Installation — is ready for separately authorized implementation; it is not implemented here.
+
+## D.3.3.2-V.3E / V.3F / V.4 — Formal scoped acceptance
+
+**D.3.3.2: ACCEPTED / Linux verified** as a fail-closed dependency-installer foundation at checkpoint `1189fe283ff8025120044238a4a3605aa1048359`. Quality and Deployment Gate run 47759134317 (run 21, attempt 1; push event) succeeded. Static job 146429255322, Python 3.12 job 146429255571, and Python 3.14 job 146429255606 succeeded; production deployment job 146430341455 was skipped.
+
+Hosted environment: Ubuntu 26.04.1 LTS (`ubuntu-26.04`), Git 2.56.1, Pytest 9.1.1. Python 3.12.16 passed 697/697 (zero failed, skipped, or deselected), zero pytest warnings, in 91.02 s. Python 3.14.10 passed 697/697 (zero failed, skipped, or deselected), one existing Google GenAI `_UnionGenericAlias` deprecation warning, in 145.00 s. Both configured JUnit zero-skip gates passed. ChatGPT reviewed the complete uploaded static-quality and regression log archives; module-level pytest progress was available, but raw JUnit XML was not independently inspected and no individually printed F6 PASSED line is claimed.
+
+| Component | Statements | Covered | Missing | Coverage |
+| --- | ---: | ---: | ---: | ---: |
+| Overall Python 3.12 | 7,153 | 6,796 | 357 | 95% |
+| Overall Python 3.14 | 7,110 | 6,753 | 357 | 95% |
+| Dependency preparation | 680 | 586 | 94 | 86% |
+| Exact-SHA release preparation | 486 | 410 | 76 | 84% |
+| Dependency preparation tests | 976 | 949 | 27 | 97% |
+| Finance entry point | 78 | 78 | 0 | 100% |
+| Shared Telegram transport | 56 | 56 | 0 | 100% |
+| AI News entry point | 71 | 69 | 2 | 97% |
+
+These are statement figures, not branch or Bash-source coverage. The Python 3.14 warning is unrelated to this correction.
+
+**Closed at this acceptance:** I2 (bounded committed-manifest retrieval), I3 (documentation state), I4A (bounded-read regressions), I4B (manifest replacement), I4C (hard-link rejection), I4D (pending-signal regression), C-R1, and F6. F6 closure is supported by both complete 697-case suites and the reviewed committed test scope: installer-level interruption rejection, no launch, one-shot failure and retry rejection, body completion, context-level propagation, teardown cleanup, handler restoration, and schema v1 preservation. No individually printed F6 PASSED line is claimed. V.3E, V.3F, and V.4 are complete.
+
+Historical failure evidence remains: run 47749666582 on checkpoint `4d2d6757b99f3c5b756ea864d9a23aadb078ed86` reported 696 passed and one F6 teardown-expectation failure on each runtime. The correction was test-only; production interruption behavior was unchanged. The permanent inventory is 697: 118 dependency preparation, 50 release preparation, 28 exact-SHA input validation, and 338 Personal Finance tests, with remaining tests covering the existing application and shared components. Hosted logs provide module-level progress, not individually named output for every passing test.
+
+The accepted scope includes the live one-shot attempt, existing operational lock and writer guard, supervised process lifecycle, exact and bounded committed runtime manifest, strict parser and attempt-owned snapshot, replacement/hard-link rejection, fixed offline wheel-only invocation with `PIP_NO_INDEX=1`, immediate environment/source revalidation, schema v1 preservation, and active/previous-release protection. The artifact resolver still rejects installation when approved offline artifacts are unavailable. CI dependency installation prepares the test environment only; it is not candidate dependency installation and does not establish operational readiness.
+
+**I1 — OPEN / mandatory before artifact-source activation or real installation.** The aggregate 960-second deadline is not implemented; existing stage timeouts do not provide aggregate accounting, remaining-budget propagation, lock accounting, termination/cleanup reserves, or safe deadline-exhaustion recovery.
+
+Other blockers remain: approved artifact source; complete Linux and transitive dependency resolution; artifact hashes, provenance and compatibility; the `sgmllib3k` exception; OS-level installer and descendant egress enforcement; production resources and Oracle VM compatibility; dependency integrity; schema v2 readiness; configuration validation; activation; rollback/recovery; orchestration; and production readiness. Retain trusted cooperating-filesystem and same-UID assumptions, detached-descendant limitations, host-crash durability requirements, and administrative recovery for persistent writer guards. No Oracle VM validation or operational package installation occurred. The diagnostic workflow catalog retained an active entry, but its file was absent from `main` and the verified checkpoint and no run for this SHA was reported. Deployment skip is workflow metadata, not direct production verification; repository administration settings and external systems were not independently verified.
+
+**D.3.3 remains incomplete; the candidate installer is not operational or production-ready.** Next proposed gate: separately authorized D.3.3.3 design and provenance review of the exact `sgmllib3k` source-build exception; this does not approve or activate an artifact source.

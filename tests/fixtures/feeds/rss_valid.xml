@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0">
+  <channel>
+    <title>Example News</title>
+    <link>https://feeds.example.test/</link>
+    <description>Synthetic RSS feed</description>
+    <item>
+      <title>Older example story</title>
+      <link>https://feeds.example.test/older</link>
+      <description>Older summary</description>
+      <pubDate>Thu, 03 Sep 2026 10:00:00 +0000</pubDate>
+    </item>
+    <item>
+      <title>Café launch</title>
+      <link>https://feeds.example.test/launch</link>
+      <description>&lt;p&gt;A &amp;amp; B &lt;em&gt;launch&lt;/em&gt;&lt;/p&gt;</description>
+      <pubDate>Fri, 04 Sep 2026 10:00:00 +0000</pubDate>
+      <source url="https://publisher.example.test/">Fictional Wire</source>
+    </item>
+  </channel>
+</rss>

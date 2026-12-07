@@ -212,12 +212,76 @@ The fixed offline installer foundation, bounded committed runtime-manifest reads
 
 ### D.3.3.2-C-R.1 — replacement regression
 
-Corrected locally the Linux-only manifest-replacement regression to assert `candidate_source_mismatch`, produced by materialized-source verification before installer launch. Production behavior is unchanged. Linux execution remains pending; C-R1 is not Linux verified or closed. Keep the artifact resolver fail-closed and I1 open. Next gate, after local validation: separately authorized local Linux-validation checkpoint and hosted matrix.
+At the C-R checkpoint, the Linux-only manifest-replacement regression was corrected to assert `candidate_source_mismatch`, produced by materialized-source verification before installer launch. Production behavior was unchanged. Linux execution was then pending; that historical state is superseded by V.4 below. Keep the artifact resolver fail-closed and I1 open.
 
 ### D.3.3.2-V.3C — F6 pending-signal regression
 
-Both Linux jobs in run 47749666582 (attempt 1; checkpoint `4d2d6757b99f3c5b756ea864d9a23aadb078ed86`) failed the same node, each with 697 collected, 696 passed, one failed and zero skipped. The test now checks both the installer preflight's `dependency_attempt_interrupted` rejection and the enclosing context's propagation of the latched interruption. A body-completion marker protects the inner assertions; teardown checks cover restored SIGINT/SIGTERM handlers, removal of the guard, environment and scratch workspace, and unchanged schema v1 metadata. This is test-only; Linux revalidation remains pending and F6 is not closed.
+Both Linux jobs in run 47749666582 (attempt 1; checkpoint `4d2d6757b99f3c5b756ea864d9a23aadb078ed86`) failed the same node, each with 697 collected, 696 passed, one failed and zero skipped. The test now checks both the installer preflight's `dependency_attempt_interrupted` rejection and the enclosing context's propagation of the latched interruption. A body-completion marker protects the inner assertions; teardown checks cover restored SIGINT/SIGTERM handlers, removal of the guard, environment and scratch workspace, and unchanged schema v1 metadata. This is test-only. The pending Linux status recorded at this phase is superseded by the V.4 evidence below.
 
 Next gate: locally validate the correction, then separately authorize a checkpoint and controlled Linux matrix on Python 3.12 and 3.14. Require all 697 tests to pass with zero failures/skips/deselections, successful JUnit zero-skip validation, static quality success, and production deployment skipped. I1 remains **OPEN — mandatory before artifact-source activation or real installation**. Keep the candidate installer fail-closed; D.3.3.2 is not Linux accepted.
 
-V.3C local Windows checks passed: 697 collected, 518 passed, 179 Linux-only skipped, zero failed; the corrected node itself was skipped. Ruff, Black, strict MyPy, pip check and Python 3.12 grammar validation passed. F6 is corrected locally but remains Linux pending. Recommended next gate is D.3.3.2-V.3D local corrective checkpoint review; publication and hosted verification require that separate authorization. Preserve I1 as open and keep the artifact resolver disabled.
+V.3C local Windows checks passed: 697 collected, 518 passed, 179 Linux-only skipped, zero failed; the corrected node itself was skipped. Ruff, Black, strict MyPy, pip check and Python 3.12 grammar validation passed. At that phase, F6 awaited Linux verification; this historical state is superseded by V.4 below. The next-gate recommendation recorded at that time was D.3.3.2-V.3D local corrective checkpoint review. I1 remains open and the artifact resolver disabled.
+
+### D.3.3.2-V.4 — Formal scoped acceptance
+
+**D.3.3.2 is ACCEPTED / Linux verified** only as the fail-closed dependency-installer foundation at checkpoint `1189fe283ff8025120044238a4a3605aa1048359`, Quality and Deployment Gate run 47759134317. Python 3.12.16 and 3.14.10 each passed all 697 tests with zero failures/skips/deselections; the configured JUnit zero-skip gates and static checks passed. Production deployment was skipped. Detailed runtime and coverage evidence is in `DEPENDENCY_PREPARATION_IMPLEMENTATION_REVIEW.md` and `LINUX_INFRASTRUCTURE_VERIFICATION_PLAN.md`. Historical failed run 47749666582 remains preserved.
+
+F6, C-R1, I2, I4A–I4D are closed / Linux verified; I3 is closed. V.3E, V.3F, and V.4 are complete. **I1 remains OPEN — mandatory before artifact-source activation or real installation.** The artifact resolver remains hard-disabled; D.3.3 is incomplete, and no operational installation or production readiness is accepted.
+
+Next proposed gate: separately authorize **D.3.3.3 — Controlled sgmllib3k Source-Build Exception design and provenance review** before implementation. Do not use that review to approve or activate a runtime artifact source.
+
+### D.3.3.3.1 — Design and provenance review
+
+Design-only investigation is complete in `docs/deployment/CONTROLLED_SOURCE_BUILD_EXCEPTION_DESIGN.md`. PyPI identifies `sgmllib3k==1.0.0` as an sdist-only release with no published provenance; the exact source archive, build requirements, output wheel, and cross-runtime compatibility remain unverified. The proposed approach is a separately controlled external Linux wheel build, then audited wheel-only offline installation, subject to separate approvals. No artifact is approved, and the production resolver remains hard-disabled. I1 remains **OPEN / mandatory before artifact-source activation or real installation**.
+
+Next proposed gate: separately authorize **D.3.3.3.2 — Controlled Artifact Acquisition and Identity Verification** to acquire the exact official source artifact and inspect its archive/build configuration without executing package code. This does not authorize building a wheel or enabling the candidate installer.
+
+Subsequent planned phases remain:
+
+1. D.3.3.4 — Aggregate Deadline and Recovery.
+2. D.3.3.5 — Complete Offline Installation Regression.
+3. D.3.3-V — Final Installation Acceptance.
+4. D.3.4 — Dependency Integrity Verification.
+5. D.3.5 — Persistent Metadata Transition.
+6. D.4 — Shared Configuration Validation.
+7. D.5 — Atomic Release Activation.
+8. D.6 — Rollback and Failure Recovery.
+9. D.7 — Deployment Orchestration.
+10. E — Offline Integration Verification.
+11. 1.16.7 — Deployment and Rollback Readiness.
+
+Real candidate installation stays blocked until all mandatory prerequisites, including I1, are implemented and verified.
+
+### D.3.3.3.1A - Feedparser upgrade feasibility review
+
+Official release metadata identifies Feedparser 6.0.14 plus `feedparser-sgmllib==2.1.0` as a promising candidate for eliminating the `sgmllib3k` source-build requirement in the affected dependency subgraph. This is metadata-based feasibility only; no artifact, resolver, parser compatibility, full closure, or operational readiness has been verified. Keep the D.3.3.3.2 through D.3.3.3.5 controlled source-build path as fallback. The next proposed gate is **D.3.3.3.1B - Real Parser Integration Regression Baseline** against the current installed versions, followed by D.3.3.3.1C strategy selection. This supersedes the earlier proposal to advance directly to D.3.3.3.2; do not begin source acquisition until the baseline and strategy decision are complete. Details and official metadata are in [the feasibility review](deployment/FEEDPARSER_DEPENDENCY_UPGRADE_FEASIBILITY.md).
+
+I1 remains **OPEN - mandatory before artifact-source activation or real candidate installation**. No dependency upgrade, artifact acquisition, source build, or candidate installation is authorized by the feasibility result.
+
+## Project scope realignment — Personal Finance MVP delivery
+
+The immediate objective is automated delivery of the Gold–Silver Ratio report through the existing Oracle VM while preserving AI News. Prefer the current validation branch and its tested implementation. Retain advanced deployment and dependency infrastructure without activating it.
+
+**Stage 1 — Minimum readiness adjustments (locally implemented; Linux tests pending).** Use exact-commit conventional deployment with the existing venv and shared operations lock; reject dirty checkouts and runtime manifest changes; record/restore the previous revision; remove the GitHub Actions production digest workflow from the active branch; keep quality CI and automatic deployment disabled; document proposed Finance configuration and a manual runbook. Do not modify VM configuration or cron.
+
+**Stage 2 — Consolidated checkpoint and hosted Linux verification.** Preserve all accumulated documentation, parser tests, fixtures, and deployment tests in one reviewed checkpoint. Run static quality and the full inventory on Linux Python 3.12 and 3.14 with zero skips. Resolve any failure before production use. Integration into `main` must remove or neutralize the legacy `main`-push deployment workflow before a merge can trigger it.
+
+**Stage 3 — Production configuration and controlled deployment.** After hosted acceptance and separate operational approval, verify the VM runtime, resources, current revision, `.env` permissions, and venv consistency. Configure Finance settings securely and manually deploy the exact tested commit. Keep both application schedules unchanged during deployment; use the shared lock and retain a known-good revision for rollback. No package installation is needed if the pinned runtime manifest remains unchanged and `pip check` passes.
+
+**Stage 4 — First live Finance report.** After owner approval of redistribution terms and provisional freshness thresholds, execute one operator-observed Finance run and confirm delivery. Do not automatically retry an ambiguous send or exit code 3; a degraded report may already have been delivered.
+
+**Stage 5 — Cron scheduling and verification.** Only after successful live delivery, add the Finance runner to VM cron at the proposed `35 1 * * *` (01:35 UTC / 07:05 IST). Preserve AI News at `30 0 * * *`. Verify one scheduled Finance execution, its status/log, and the absence of any duplicate Actions digest schedule. Roll back by removing only the Finance entry.
+
+Proposed initial Finance configuration for owner approval is `PERSONAL_FINANCE_CHAT_ID=<verified finance destination>`, `FINANCE_GOLD_SILVER_RATIO_ENABLED=true`, timeout `10`, maximum quote age `90`, maximum timestamp skew `45`, and future tolerance `5` seconds. The three freshness limits are provisional operating choices, not Gold API guarantees; stale quotes retain the existing unavailable-report behavior. Reuse `BOT_TOKEN` and add no AI-provider credential for Finance.
+
+The new [MVP deployment runbook](deployment/PERSONAL_FINANCE_MVP_DEPLOYMENT_RUNBOOK.md) covers exact-revision deploy, no-send validation, rollback, live execution, and delayed cron enablement. The deploy integration tests require Linux Bash and `flock`; local Windows validation cannot execute them, so include them in the next consolidated hosted run.
+
+The Finance feature is implemented; production configuration, provider redistribution/freshness approval, exact tested-revision deployment, first live delivery, and later scheduled verification remain the MVP blockers. The daily Actions workflow has been removed from this branch; historical audit records describe its earlier presence. Local `main` still has the legacy ungated deployment workflow, which must be removed or neutralized in the integration result. The custom candidate installer remains fail-closed. I1 remains **OPEN and mandatory before custom artifact-source activation or real custom candidate installation**, but is not a blocker for the conventional path that does not invoke it.
+
+These stages supersede the prior proposal to continue immediately into source-build or Feedparser migration implementation for MVP delivery. Those designs and the source-build fallback remain preserved for later need; they are not started or accepted by this roadmap update.
+
+### D.3.3.3.1B - real parser baseline complete locally
+
+The current installed Feedparser 6.0.12 / sgmllib3k 1.0.0 baseline now has 17 portable real-parser and fetcher integration cases, using two synthetic local RSS/Atom fixtures. Windows CPython 3.14.5: 714 full-suite cases, 535 passed, 179 existing platform skips, zero failures; the new cases all pass. This establishes only local baseline behavior, not Linux/Python 3.12 runtime compatibility or candidate compatibility. The source-build fallback remains available and no candidate dependency is approved. See [the baseline report](deployment/FEEDPARSER_INTEGRATION_REGRESSION_BASELINE.md).
+
+Next proposed gate: separately review D.3.3.3.1B, then authorize **D.3.3.3.1C - Dependency Strategy Decision**. Do not begin candidate acquisition or migration before that decision. I1 remains **OPEN - mandatory before artifact-source activation or real candidate installation**; the installer remains fail-closed.

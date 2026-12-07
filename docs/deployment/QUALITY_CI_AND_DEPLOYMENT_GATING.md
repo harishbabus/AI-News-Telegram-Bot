@@ -93,6 +93,27 @@ Before Phase 1.16.6C, implementation must preserve the approved 60-second app an
 
 The `.github/workflows/daily.yml` delivery path, production Finance configuration, provider observations/threshold decision, workflow enablement, branch protection, action SHA pinning, proxy requirements, and scheduler migration remain outstanding. Production deployment and activation remain unapproved.
 
+## Stage 1 MVP scope realignment
+
+The daily Actions digest workflow has now been removed from the active
+`validation/linux-runner-infrastructure` tree; its previous definition remains
+in Git history. VM cron is the intended sole production scheduler, while the
+existing quality workflow retains Python 3.12/3.14 regression and static
+checks. The quality workflow's deployment job remains explicitly disabled.
+This branch change does not modify the VM crontab or verify remote workflow
+settings. Local `main` still contains the historical ungated `deploy.yml`; the
+integration diff must remove or neutralize it before a merge can trigger it.
+
+The conventional `scripts/deploy.sh` now requires a full commit SHA already
+available in the VM's local Git object store, rejects dirty checkouts and
+runtime-manifest changes, and serializes checkout through the existing
+application operations lock. It validates the existing venv, checks
+dependencies without installing them, preserves `.env`, `.venv`, and logs,
+and records/restores the prior revision. Deployment remains a manual, separately
+approved operation; the script has not been run against the VM. Focused Linux
+shell integration cases are part of the permanent regression suite and require
+hosted execution because the development host is Windows.
+
 ## Phase 1.16.6C-V update
 
 The local quality workflow now accepts an ordinary push only to the exact branch `validation/linux-runner-infrastructure`, in addition to the existing `main`, `develop`, and pull-request triggers. The static job checks Bash syntax, LF endings, and the intended non-executable Git mode because runners are invoked with Bash. The matrix fails before pytest if Ubuntu/Bash/`flock` is unavailable and prints skip reasons. Deployment retains the literal-false safeguard and main-only condition.
