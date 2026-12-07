@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import os
 import shutil
 import subprocess
@@ -9,10 +10,13 @@ from pathlib import Path
 
 import pytest
 
+from scripts import prepare_release as release_module
 from scripts.prepare_release import (
     PreparationError,
     _canonical_sha,
     _git,
+    _manifest_fingerprint,
+    _read_runtime_manifest_blob,
     _tree_entries,
     _write_tree,
 )
@@ -139,7 +143,215 @@ def test_missing_promised_object_fails_locally(
     with pytest.raises(PreparationError, match="^git_operation_failed$") as error:
         _git(repository, "cat-file", "-t", oid)
     assert "synthetic-secret" not in str(error.value)
+    if kind == "blob":
+        with pytest.raises(
+            PreparationError, match="^runtime_manifest_object_unavailable$"
+        ):
+            _read_runtime_manifest_blob(repository, oid)
     assert not protected_trace.exists()
     assert not marker.exists()
     assert snapshot_repository(repository) == before
     assert all(os.environ[key] == value for key, value in overrides.items())
+
+
+def test_bounded_runtime_blob_preserves_bytes_and_fingerprint(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    content = b"requests==2.34.2\n"
+    object_id = "a" * 40
+    calls: list[tuple[str, ...]] = []
+
+    def fake_git(_repository: Path, *arguments: str) -> bytes:
+        calls.append(arguments)
+        if arguments[1:3] == ("-t", object_id):
+            return b"blob\n"
+        if arguments[1:3] == ("-s", object_id):
+            return f"{len(content)}\n".encode("ascii")
+        if arguments[1:3] == ("blob", object_id):
+            return content
+        raise AssertionError("Unexpected Git command")
+
+    monkeypatch.setattr(release_module, "_git", fake_git)
+    assert _read_runtime_manifest_blob(tmp_path, object_id) == content
+    entry = release_module._TreeEntry("100644", "blob", object_id, "requirements.txt")
+    digest = hashlib.sha256()
+    digest.update(b"requirements.txt\0")
+    digest.update(content)
+    digest.update(b"\0")
+    assert _manifest_fingerprint(tmp_path, [entry]) == digest.hexdigest()
+    assert calls.count(("cat-file", "blob", object_id)) == 2
+
+
+@pytest.mark.skipif(shutil.which("git") is None, reason="Git is required.")
+def test_runtime_manifest_blob_reads_exact_committed_git_object(
+    tmp_path: Path,
+) -> None:
+    repository = tmp_path / "source"
+    repository.mkdir()
+    git(repository, "init", "--quiet", "--template=")
+    git(repository, "config", "user.name", "Synthetic Test")
+    git(repository, "config", "user.email", "synthetic@example.invalid")
+    expected = b"requests==2.34.2\n"
+    (repository / "requirements.txt").write_bytes(expected)
+    git(repository, "add", "--", "requirements.txt")
+    git(repository, "commit", "-qm", "runtime manifest")
+    object_id = git(repository, "rev-parse", "HEAD:requirements.txt")
+    entries = _tree_entries(repository, git(repository, "rev-parse", "HEAD"))
+
+    assert _read_runtime_manifest_blob(repository, object_id) == expected
+    assert (
+        _manifest_fingerprint(repository, entries)
+        == hashlib.sha256(b"requirements.txt\0" + expected + b"\0").hexdigest()
+    )
+    destination = tmp_path / "candidate"
+    destination.mkdir()
+    _write_tree(repository, entries, destination)
+    release_module._verify_materialized_source(repository, destination, entries)
+    assert (destination / "requirements.txt").read_bytes() == expected
+
+
+def test_runtime_blob_at_size_limit_is_read_in_full(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    content = b"x" * release_module._RUNTIME_MANIFEST_LIMIT
+    object_id = "b" * 40
+
+    def fake_git(_repository: Path, *arguments: str) -> bytes:
+        if arguments[1:3] == ("-t", object_id):
+            return b"blob\n"
+        if arguments[1:3] == ("-s", object_id):
+            return f"{len(content)}\n".encode("ascii")
+        if arguments[1:3] == ("blob", object_id):
+            return content
+        raise AssertionError("Unexpected Git command")
+
+    monkeypatch.setattr(release_module, "_git", fake_git)
+    assert _read_runtime_manifest_blob(tmp_path, object_id) == content
+
+
+def test_oversized_runtime_blob_is_rejected_before_content_read(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    object_id = "c" * 40
+    calls: list[tuple[str, ...]] = []
+
+    def fake_git(_repository: Path, *arguments: str) -> bytes:
+        calls.append(arguments)
+        if arguments[1:3] == ("-t", object_id):
+            return b"blob\n"
+        if arguments[1:3] == ("-s", object_id):
+            return f"{release_module._RUNTIME_MANIFEST_LIMIT + 1}\n".encode()
+        raise AssertionError("Oversized content retrieval must not run")
+
+    monkeypatch.setattr(release_module, "_git", fake_git)
+    with pytest.raises(PreparationError, match="^runtime_manifest_oversized$"):
+        _read_runtime_manifest_blob(tmp_path, object_id)
+    assert calls == [("cat-file", "-t", object_id), ("cat-file", "-s", object_id)]
+
+
+def test_runtime_blob_rejects_oversized_size_metadata_without_integer_conversion(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    object_id = "2" * 40
+
+    def fake_git(_repository: Path, *arguments: str) -> bytes:
+        if arguments[1:3] == ("-t", object_id):
+            return b"blob\n"
+        if arguments[1:3] == ("-s", object_id):
+            return b"9" * 5000 + b"\n"
+        raise AssertionError("Oversized content retrieval must not run")
+
+    monkeypatch.setattr(release_module, "_git", fake_git)
+    with pytest.raises(PreparationError, match="^runtime_manifest_oversized$"):
+        _read_runtime_manifest_blob(tmp_path, object_id)
+
+
+def test_runtime_blob_rejects_invalid_object_id(tmp_path: Path) -> None:
+    with pytest.raises(PreparationError, match="^runtime_manifest_object_invalid$"):
+        _read_runtime_manifest_blob(tmp_path, "HEAD:requirements.txt")
+
+
+def test_runtime_blob_rejects_non_blob_object_type(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    object_id = "d" * 40
+    calls: list[tuple[str, ...]] = []
+
+    def fake_git(_repository: Path, *arguments: str) -> bytes:
+        calls.append(arguments)
+        return b"tree\n"
+
+    monkeypatch.setattr(release_module, "_git", fake_git)
+    with pytest.raises(
+        PreparationError, match="^runtime_manifest_object_type_invalid$"
+    ):
+        _read_runtime_manifest_blob(tmp_path, object_id)
+    assert calls == [("cat-file", "-t", object_id)]
+
+
+@pytest.mark.parametrize("size_output", [b"", b"-1\n", b"01\n", b"1 \n"])
+def test_runtime_blob_rejects_malformed_size_metadata(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, size_output: bytes
+) -> None:
+    object_id = "e" * 40
+
+    def fake_git(_repository: Path, *arguments: str) -> bytes:
+        if arguments[1:3] == ("-t", object_id):
+            return b"blob\n"
+        if arguments[1:3] == ("-s", object_id):
+            return size_output
+        raise AssertionError("Content must not be retrieved for malformed size")
+
+    monkeypatch.setattr(release_module, "_git", fake_git)
+    with pytest.raises(
+        PreparationError, match="^runtime_manifest_object_size_invalid$"
+    ):
+        _read_runtime_manifest_blob(tmp_path, object_id)
+
+
+def test_runtime_blob_rejects_declared_actual_length_mismatch(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    object_id = "f" * 40
+
+    def fake_git(_repository: Path, *arguments: str) -> bytes:
+        if arguments[1:3] == ("-t", object_id):
+            return b"blob\n"
+        if arguments[1:3] == ("-s", object_id):
+            return b"4\n"
+        if arguments[1:3] == ("blob", object_id):
+            return b"abc"
+        raise AssertionError("Unexpected Git command")
+
+    monkeypatch.setattr(release_module, "_git", fake_git)
+    with pytest.raises(
+        PreparationError, match="^runtime_manifest_object_size_mismatch$"
+    ):
+        _read_runtime_manifest_blob(tmp_path, object_id)
+
+
+@pytest.mark.parametrize("failed_stage", ["type", "size", "content"])
+def test_runtime_blob_sanitizes_git_command_failure(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, failed_stage: str
+) -> None:
+    object_id = "1" * 40
+
+    def fake_git(_repository: Path, *arguments: str) -> bytes:
+        if (
+            failed_stage == "type"
+            or (failed_stage == "size" and arguments[1] == "-s")
+            or (failed_stage == "content" and arguments[1] == "blob")
+        ):
+            raise PreparationError("synthetic_git_error_with_private_path")
+        if arguments[1] == "-t":
+            return b"blob\n"
+        if arguments[1] == "-s":
+            return b"1\n"
+        return b"x"
+
+    monkeypatch.setattr(release_module, "_git", fake_git)
+    with pytest.raises(
+        PreparationError, match="^runtime_manifest_object_unavailable$"
+    ) as error:
+        _read_runtime_manifest_blob(tmp_path, object_id)
+    assert "private_path" not in str(error.value)

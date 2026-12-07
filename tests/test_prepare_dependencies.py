@@ -6,6 +6,7 @@ import hashlib
 import json
 import os
 import shutil
+import signal
 import stat
 import subprocess
 import sys
@@ -1128,3 +1129,662 @@ def test_worker_thread_cannot_install_supervision_signal_handlers() -> None:
             executor.submit(invoke).result(timeout=2)
             == "dependency_main_thread_required"
         )
+
+
+def test_runtime_manifest_parser_accepts_exact_runtime_pins() -> None:
+    content = Path("requirements.txt").read_bytes()
+    requirements = deps._parse_runtime_manifest(content)
+    assert requirements == (
+        "requests==2.34.2",
+        "feedparser==6.0.12",
+        "python-dotenv==1.2.2",
+        "openai==2.44.0",
+        "google-genai==2.10.0",
+        "tzdata==2026.3",
+    )
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        b"--index-url https://index.invalid/simple/\n",
+        b"--extra-index-url https://index.invalid/simple/\n",
+        b"--trusted-host index.invalid\n",
+        b"--find-links ./wheels\n",
+        b"-r nested.txt\n",
+        b"-c constraints.txt\n",
+        b"-e ./package\n",
+        b"demo @ https://example.invalid/demo.whl\n",
+        b"./demo.whl\n",
+        b"git+https://example.invalid/demo.git\n",
+        b"demo==1.0; python_version > '3.0'\n",
+        b"demo[extra]==1.0\n",
+        b"demo==${VERSION}\n",
+        b"# comment\n",
+        b"\n",
+    ],
+)
+def test_runtime_manifest_parser_rejects_unsupported_forms(line: bytes) -> None:
+    with pytest.raises(PreparationError, match="^runtime_manifest_unsupported$"):
+        deps._parse_runtime_manifest(line)
+
+
+@pytest.mark.parametrize("content", [b"", b"demo==1.0", b"demo==1.0\ndemo==2.0\n"])
+def test_runtime_manifest_parser_rejects_empty_unterminated_or_duplicate_pins(
+    content: bytes,
+) -> None:
+    with pytest.raises(PreparationError):
+        deps._parse_runtime_manifest(content)
+
+
+def test_installer_argument_vector_is_fixed_and_offline(tmp_path: Path) -> None:
+    manifest = tmp_path / "runtime-requirements.txt"
+    wheelhouse = tmp_path / "test-only-wheelhouse"
+    assert deps._installer_arguments(manifest, wheelhouse) == (
+        "-m",
+        "pip",
+        "--isolated",
+        "install",
+        "--disable-pip-version-check",
+        "--no-input",
+        "--require-virtualenv",
+        "--no-cache-dir",
+        "--retries",
+        "0",
+        "--timeout",
+        "30",
+        "--no-index",
+        "--only-binary=:all:",
+        "--find-links",
+        str(wheelhouse),
+        "--requirement",
+        str(manifest),
+    )
+    arguments = deps._installer_arguments(manifest, wheelhouse)
+    assert "--extra-index-url" not in arguments
+    assert "--trusted-host" not in arguments
+    assert "--require-hashes" not in arguments
+    assert all("requirements-dev" not in argument for argument in arguments)
+
+
+def test_installer_fails_closed_without_approved_offline_artifacts() -> None:
+    with pytest.raises(
+        PreparationError, match="^dependency_offline_artifacts_unavailable$"
+    ):
+        deps._approved_offline_wheelhouse(None)  # type: ignore[arg-type]
+
+
+@_LINUX
+def test_installer_sanitizes_supervised_child_environment(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import json
+
+    workspace = tmp_path / "attempt"
+    workspace.mkdir(mode=0o700)
+    workspace.chmod(0o700)
+    monkeypatch.setenv("PIP_INDEX_URL", "https://credential.invalid/simple")
+    monkeypatch.setenv("PYTHONPATH", str(tmp_path))
+    monkeypatch.setenv("HTTPS_PROXY", "https://credential.invalid")
+    supervisor = deps._WriterSupervisor(
+        workspace, Path(sys.executable).resolve(), deps._Interruption()
+    )
+    supervisor.environment_python = Path(sys.executable).resolve()
+    payload = supervisor.run(
+        supervisor.environment_python,
+        (
+            "-c",
+            "import json,os; print(json.dumps({k:os.environ.get(k) for k in "
+            "('HOME','TMPDIR','PATH','LC_ALL','PIP_CONFIG_FILE','PIP_NO_INDEX',"
+            "'PIP_NO_INPUT','PIP_DISABLE_PIP_VERSION_CHECK','PIP_INDEX_URL',"
+            "'PYTHONPATH','HTTPS_PROXY')}))",
+        ),
+        10,
+        "synthetic_environment",
+        capture=True,
+    )
+    observed = json.loads(payload)
+    assert observed == {
+        "HOME": str(workspace),
+        "TMPDIR": str(workspace),
+        "PATH": os.defpath,
+        "LC_ALL": "C",
+        "PIP_CONFIG_FILE": os.devnull,
+        "PIP_NO_INDEX": "1",
+        "PIP_NO_INPUT": "1",
+        "PIP_DISABLE_PIP_VERSION_CHECK": "1",
+        "PIP_INDEX_URL": None,
+        "PYTHONPATH": None,
+        "HTTPS_PROXY": None,
+    }
+
+
+def _enable_synthetic_installer(
+    prepared: deps.DependencyAttempt,
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    failure: PreparationError | None = None,
+) -> list[tuple[Path, tuple[str, ...], float, bool]]:
+    """Replace only artifact approval and the installer stage in this fixture."""
+    wheelhouse = prepared._supervisor.workspace / "test-only-wheelhouse"
+    wheelhouse.mkdir(mode=0o700)
+    wheelhouse.chmod(0o700)
+    monkeypatch.setattr(
+        deps, "_approved_offline_wheelhouse", lambda attempt: wheelhouse
+    )
+    observed: list[tuple[Path, tuple[str, ...], float, bool]] = []
+    real_run = deps._run
+
+    def synthetic_run(
+        python: Path,
+        args: tuple[str, ...],
+        workspace: Path,
+        timeout: float,
+        stage: str,
+        *,
+        supervisor: deps._WriterSupervisor,
+        capture: bool = False,
+    ) -> bytes:
+        if stage == "dependency_installation":
+            observed.append((python, args, timeout, capture))
+            if failure is not None:
+                raise failure
+            return b""
+        return real_run(
+            python,
+            args,
+            workspace,
+            timeout,
+            stage,
+            supervisor=supervisor,
+            capture=capture,
+        )
+
+    monkeypatch.setattr(deps, "_run", synthetic_run)
+    return observed
+
+
+@_LINUX
+def test_installer_uses_live_candidate_interpreter_and_fixed_offline_policy(
+    candidate: tuple[Path, Path, str],
+    attempt: Callable[..., AbstractContextManager[deps.DependencyAttempt]],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    root, _, sha = candidate
+    release = root / "releases" / sha
+    metadata_before = (release / ".release.json").read_bytes()
+    observed: list[tuple[Path, tuple[str, ...], float, bool]] = []
+    with attempt() as prepared:
+        observed = _enable_synthetic_installer(prepared, monkeypatch)
+        deps._install_runtime_dependencies(prepared)
+        assert prepared._supervisor.installation_state == "succeeded"
+        assert (release / ".release.json").read_bytes() == metadata_before
+        assert (root / "current").is_symlink() is False
+        assert (root / "previous").is_symlink() is False
+        assert (root / "shared/state/dependency-writer-inflight.json").is_file()
+        snapshot = prepared._supervisor.workspace / "runtime-requirements.txt"
+        assert snapshot.read_bytes() == b"synthetic-demo==1.0\n"
+        assert stat.S_IMODE(snapshot.stat().st_mode) == 0o600
+    assert len(observed) == 1
+    python, args, timeout, capture = observed[0]
+    assert python == prepared.python
+    assert timeout == deps._INSTALL_TIMEOUT_SECONDS == 600
+    assert not capture
+    assert args[:4] == ("-m", "pip", "--isolated", "install")
+    assert "--no-index" in args
+    assert "--only-binary=:all:" in args
+    assert "--requirement" in args
+    assert "--find-links" in args
+    assert all("requirements-dev" not in value for value in args)
+    assert prepared._supervisor.installation_state == "succeeded"
+    assert not prepared.environment.exists()
+
+
+@_LINUX
+def test_installer_without_offline_artifacts_fails_before_launch_and_is_one_shot(
+    attempt: Callable[..., AbstractContextManager[deps.DependencyAttempt]],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    with attempt() as prepared:
+        launched: list[str] = []
+        real_run = deps._run
+
+        def observe_run(*args: Any, **kwargs: Any) -> bytes:
+            launched.append(args[4])
+            return real_run(*args, **kwargs)
+
+        monkeypatch.setattr(deps, "_run", observe_run)
+        with pytest.raises(
+            PreparationError,
+            match="^dependency_offline_artifacts_unavailable$",
+        ):
+            deps._install_runtime_dependencies(prepared)
+        assert "dependency_installation" not in launched
+        assert prepared._supervisor.installation_state == "failed"
+        with pytest.raises(
+            PreparationError, match="^dependency_installation_already_attempted$"
+        ):
+            deps._install_runtime_dependencies(prepared)
+
+
+@_LINUX
+def test_installer_rejects_changed_manifest_before_launch(
+    attempt: Callable[..., AbstractContextManager[deps.DependencyAttempt]],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    with attempt() as prepared:
+        manifest = prepared.release / "requirements.txt"
+        original = manifest.read_bytes()
+        manifest.write_bytes(b"different==9.9\n")
+        monkeypatch.setattr(
+            prepared._supervisor,
+            "run",
+            lambda *args, **kwargs: pytest.fail("Installer launched"),
+        )
+        try:
+            with pytest.raises(PreparationError, match="^runtime_manifest_changed$"):
+                deps._install_runtime_dependencies(prepared)
+            assert prepared._supervisor.installation_state == "failed"
+        finally:
+            manifest.write_bytes(original)
+
+
+@_LINUX
+@pytest.mark.parametrize("kind", ["symlink", "directory", "fifo"])
+def test_installer_rejects_nonregular_manifest_entry_before_launch(
+    attempt: Callable[..., AbstractContextManager[deps.DependencyAttempt]],
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    kind: str,
+) -> None:
+    with attempt() as prepared:
+        manifest = prepared.release / "requirements.txt"
+        original = manifest.read_bytes()
+        manifest.unlink()
+        if kind == "symlink":
+            manifest.symlink_to(tmp_path / "external-requirements.txt")
+        elif kind == "directory":
+            manifest.mkdir(mode=0o700)
+        else:
+            mkfifo = getattr(os, "mkfifo", None)
+            assert callable(mkfifo)
+            mkfifo(manifest)
+        monkeypatch.setattr(
+            prepared._supervisor,
+            "run",
+            lambda *args, **kwargs: pytest.fail("Installer launched"),
+        )
+        try:
+            with pytest.raises(PreparationError):
+                deps._install_runtime_dependencies(prepared)
+            assert prepared._supervisor.installation_state == "failed"
+        finally:
+            if manifest.is_dir() and not manifest.is_symlink():
+                manifest.rmdir()
+            else:
+                manifest.unlink()
+            manifest.write_bytes(original)
+            manifest.chmod(0o600)
+
+
+@_LINUX
+def test_installer_rejects_forged_interpreter_and_closed_attempt(
+    attempt: Callable[..., AbstractContextManager[deps.DependencyAttempt]],
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    from dataclasses import replace
+
+    with attempt() as prepared:
+        observed = _enable_synthetic_installer(prepared, monkeypatch)
+        forged = replace(prepared, python=tmp_path / "other-python")
+        with pytest.raises(PreparationError, match="^dependency_attempt_invalid$"):
+            deps._install_runtime_dependencies(forged)
+        assert not observed
+        assert prepared._supervisor.installation_state == "failed"
+    with pytest.raises(
+        PreparationError, match="^dependency_installation_already_attempted$"
+    ):
+        deps._install_runtime_dependencies(prepared)
+
+
+@_LINUX
+def test_installer_rejects_fresh_attempt_after_context_closes(
+    attempt: Callable[..., AbstractContextManager[deps.DependencyAttempt]],
+) -> None:
+    with attempt() as prepared:
+        assert prepared._supervisor.installation_state == "not_started"
+    with pytest.raises(PreparationError, match="^dependency_attempt_invalid$"):
+        deps._install_runtime_dependencies(prepared)
+    assert prepared._supervisor.installation_state == "failed"
+
+
+@_LINUX
+def test_installer_rejects_missing_writer_guard_before_launch(
+    attempt: Callable[..., AbstractContextManager[deps.DependencyAttempt]],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    with attempt() as prepared:
+        guard = (
+            prepared._supervisor.workspace.parent / release_module._WRITER_GUARD_NAME
+        )
+        info = guard.stat()
+        guard.chmod(0o644)
+        monkeypatch.setattr(
+            prepared._supervisor,
+            "run",
+            lambda *args, **kwargs: pytest.fail("Installer launched"),
+        )
+        with pytest.raises(PreparationError, match="^dependency_attempt_invalid$"):
+            deps._install_runtime_dependencies(prepared)
+        assert prepared._supervisor.installation_state == "failed"
+        guard.chmod(stat.S_IMODE(info.st_mode))
+
+
+@_LINUX
+def test_installer_rejects_reentrant_invocation(
+    attempt: Callable[..., AbstractContextManager[deps.DependencyAttempt]],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    with attempt() as prepared:
+        wheelhouse = prepared._supervisor.workspace / "test-only-wheelhouse"
+        wheelhouse.mkdir(mode=0o700)
+        wheelhouse.chmod(0o700)
+        observed: list[tuple[Path, tuple[str, ...], float, bool]] = []
+
+        def resolve(active: deps.DependencyAttempt) -> Path:
+            with pytest.raises(
+                PreparationError, match="^dependency_installation_in_progress$"
+            ):
+                deps._install_runtime_dependencies(active)
+            return wheelhouse
+
+        monkeypatch.setattr(deps, "_approved_offline_wheelhouse", resolve)
+        real_run = deps._run
+
+        def synthetic_run(
+            python: Path,
+            args: tuple[str, ...],
+            workspace: Path,
+            timeout: float,
+            stage: str,
+            *,
+            supervisor: deps._WriterSupervisor,
+            capture: bool = False,
+        ) -> bytes:
+            if stage == "dependency_installation":
+                observed.append((python, args, timeout, capture))
+                return b""
+            return real_run(
+                python,
+                args,
+                workspace,
+                timeout,
+                stage,
+                supervisor=supervisor,
+                capture=capture,
+            )
+
+        monkeypatch.setattr(deps, "_run", synthetic_run)
+        deps._install_runtime_dependencies(prepared)
+        assert len(observed) == 1
+        assert prepared._supervisor.installation_state == "succeeded"
+
+
+@_LINUX
+def test_installer_rejects_concurrent_invocation(
+    attempt: Callable[..., AbstractContextManager[deps.DependencyAttempt]],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from concurrent.futures import ThreadPoolExecutor
+
+    with attempt() as prepared:
+        wheelhouse = prepared._supervisor.workspace / "test-only-wheelhouse"
+        wheelhouse.mkdir(mode=0o700)
+        wheelhouse.chmod(0o700)
+        worker_categories: list[str] = []
+
+        def resolve(active: deps.DependencyAttempt) -> Path:
+            def invoke() -> str:
+                with pytest.raises(PreparationError) as failure:
+                    deps._install_runtime_dependencies(active)
+                return failure.value.category
+
+            with ThreadPoolExecutor(max_workers=1) as executor:
+                worker_categories.append(executor.submit(invoke).result(timeout=2))
+            return wheelhouse
+
+        monkeypatch.setattr(deps, "_approved_offline_wheelhouse", resolve)
+        real_run = deps._run
+
+        def synthetic_run(
+            python: Path,
+            args: tuple[str, ...],
+            workspace: Path,
+            timeout: float,
+            stage: str,
+            *,
+            supervisor: deps._WriterSupervisor,
+            capture: bool = False,
+        ) -> bytes:
+            if stage == "dependency_installation":
+                return b""
+            return real_run(
+                python,
+                args,
+                workspace,
+                timeout,
+                stage,
+                supervisor=supervisor,
+                capture=capture,
+            )
+
+        monkeypatch.setattr(deps, "_run", synthetic_run)
+        deps._install_runtime_dependencies(prepared)
+        assert worker_categories == ["dependency_installation_in_progress"]
+        assert prepared._supervisor.installation_state == "succeeded"
+
+
+@_LINUX
+def test_installer_post_validation_failure_fails_the_attempt(
+    attempt: Callable[..., AbstractContextManager[deps.DependencyAttempt]],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    with attempt() as prepared:
+        _enable_synthetic_installer(prepared, monkeypatch)
+
+        def reject_environment(*args: Any, **kwargs: Any) -> Path:
+            raise PreparationError("environment_path_unsafe")
+
+        monkeypatch.setattr(deps, "_check_environment", reject_environment)
+        with pytest.raises(PreparationError, match="^environment_path_unsafe$"):
+            deps._install_runtime_dependencies(prepared)
+        assert prepared._supervisor.installation_state == "failed"
+
+
+@_LINUX
+def test_uncertain_installer_termination_retains_guard_and_attempt_artifacts(
+    candidate: tuple[Path, Path, str],
+    attempt: Callable[..., AbstractContextManager[deps.DependencyAttempt]],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    root, _, sha = candidate
+    release = root / "releases" / sha
+    guard = root / "shared/state/dependency-writer-inflight.json"
+    environment = release / ".venv"
+    workspace: Path | None = None
+    with pytest.raises(PreparationError, match="^dependency_recovery_required$"):
+        with attempt() as prepared:
+            workspace = prepared._supervisor.workspace
+            _enable_synthetic_installer(
+                prepared,
+                monkeypatch,
+                failure=PreparationError("dependency_recovery_required"),
+            )
+            deps._install_runtime_dependencies(prepared)
+    assert environment.is_dir()
+    assert guard.is_file()
+    assert workspace is not None and workspace.is_dir()
+    shutil.rmtree(environment)
+    guard.unlink()
+    shutil.rmtree(workspace)
+
+
+@_LINUX
+@pytest.mark.parametrize(
+    ("category", "expected"),
+    [
+        ("dependency_installation_failed", "dependency_installation_failed"),
+        ("dependency_installation_timeout", "dependency_installation_timeout"),
+        ("dependency_installation_interrupted", "dependency_installation_interrupted"),
+    ],
+)
+def test_installer_failure_categories_are_preserved_and_not_retried(
+    attempt: Callable[..., AbstractContextManager[deps.DependencyAttempt]],
+    monkeypatch: pytest.MonkeyPatch,
+    category: str,
+    expected: str,
+) -> None:
+    with attempt() as prepared:
+        _enable_synthetic_installer(
+            prepared,
+            monkeypatch,
+            failure=PreparationError(category),
+        )
+        with pytest.raises(PreparationError, match=f"^{expected}$"):
+            deps._install_runtime_dependencies(prepared)
+        assert prepared._supervisor.installation_state == "failed"
+        with pytest.raises(
+            PreparationError, match="^dependency_installation_already_attempted$"
+        ):
+            deps._install_runtime_dependencies(prepared)
+
+
+@_LINUX
+def test_installer_rejects_materialized_manifest_replacement_before_launch(
+    candidate: tuple[Path, Path, str],
+    attempt: Callable[..., AbstractContextManager[deps.DependencyAttempt]],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    root, _, sha = candidate
+    release = root / "releases" / sha
+    manifest = release / "requirements.txt"
+    metadata = (release / ".release.json").read_bytes()
+    original = manifest.read_bytes()
+    original_identity = (manifest.stat().st_dev, manifest.stat().st_ino)
+    calls = 0
+    safe_read = deps._safe_read_candidate_manifest
+
+    def replace_after_first_read(active: deps.DependencyAttempt) -> bytes:
+        nonlocal calls
+        content = safe_read(active)
+        calls += 1
+        if calls == 1:
+            replacement = release / ".requirements-replacement"
+            replacement.write_bytes(b"synthetic-demo==9.9\n")
+            replacement.chmod(0o600)
+            os.replace(replacement, manifest)
+        return content
+
+    with attempt() as prepared:
+        guard = prepared._supervisor.workspace.parent / (
+            release_module._WRITER_GUARD_NAME
+        )
+        monkeypatch.setattr(
+            deps, "_safe_read_candidate_manifest", replace_after_first_read
+        )
+        monkeypatch.setattr(
+            prepared._supervisor,
+            "run",
+            lambda *args, **kwargs: pytest.fail("Installer stage launched"),
+        )
+        try:
+            with pytest.raises(PreparationError, match="^candidate_source_mismatch$"):
+                deps._install_runtime_dependencies(prepared)
+            assert prepared._supervisor.installation_state == "failed"
+            assert calls == 1
+            assert guard.is_file()
+            assert (release / ".release.json").read_bytes() == metadata
+            assert (manifest.stat().st_dev, manifest.stat().st_ino) != original_identity
+            with pytest.raises(
+                PreparationError, match="^dependency_installation_already_attempted$"
+            ):
+                deps._install_runtime_dependencies(prepared)
+        finally:
+            manifest.write_bytes(original)
+            manifest.chmod(0o600)
+    assert not (root / "shared/state/dependency-writer-inflight.json").exists()
+    assert (release / ".release.json").read_bytes() == metadata
+
+
+@_LINUX
+def test_installer_rejects_hard_linked_manifest_without_side_effects(
+    candidate: tuple[Path, Path, str],
+    attempt: Callable[..., AbstractContextManager[deps.DependencyAttempt]],
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    root, _, sha = candidate
+    release = root / "releases" / sha
+    manifest = release / "requirements.txt"
+    metadata = (release / ".release.json").read_bytes()
+    linked = tmp_path / "requirements-link"
+    original = manifest.read_bytes()
+    os.link(manifest, linked)
+    try:
+        with attempt() as prepared:
+            guard = prepared._supervisor.workspace.parent / (
+                release_module._WRITER_GUARD_NAME
+            )
+            monkeypatch.setattr(
+                prepared._supervisor,
+                "run",
+                lambda *args, **kwargs: pytest.fail("Installer stage launched"),
+            )
+            with pytest.raises(PreparationError, match="^runtime_manifest_invalid$"):
+                deps._install_runtime_dependencies(prepared)
+            assert prepared._supervisor.installation_state == "failed"
+            assert guard.is_file()
+            assert linked.is_file() and linked.read_bytes() == original
+            assert manifest.read_bytes() == original
+            assert (release / ".release.json").read_bytes() == metadata
+            with pytest.raises(
+                PreparationError, match="^dependency_installation_already_attempted$"
+            ):
+                deps._install_runtime_dependencies(prepared)
+        assert not (root / "shared/state/dependency-writer-inflight.json").exists()
+        assert (release / ".release.json").read_bytes() == metadata
+        assert linked.read_bytes() == original
+    finally:
+        linked.unlink(missing_ok=True)
+
+
+@_LINUX
+def test_installer_rejects_pending_signal_before_launch_and_restores_handlers(
+    attempt: Callable[..., AbstractContextManager[deps.DependencyAttempt]],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    before = (signal.getsignal(signal.SIGINT), signal.getsignal(signal.SIGTERM))
+    with attempt() as prepared:
+        guard = prepared._supervisor.workspace.parent / (
+            release_module._WRITER_GUARD_NAME
+        )
+        prepared._supervisor.interruption.pending = True
+        monkeypatch.setattr(
+            prepared._supervisor,
+            "run",
+            lambda *args, **kwargs: pytest.fail("Installer stage launched"),
+        )
+        with pytest.raises(PreparationError, match="^dependency_attempt_interrupted$"):
+            deps._install_runtime_dependencies(prepared)
+        assert prepared._supervisor.installation_state == "failed"
+        assert guard.is_file()
+        with pytest.raises(
+            PreparationError, match="^dependency_installation_already_attempted$"
+        ):
+            deps._install_runtime_dependencies(prepared)
+    assert not (
+        prepared._supervisor.workspace.parent / release_module._WRITER_GUARD_NAME
+    ).exists()
+    assert (signal.getsignal(signal.SIGINT), signal.getsignal(signal.SIGTERM)) == before

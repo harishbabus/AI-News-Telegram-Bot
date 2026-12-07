@@ -197,3 +197,19 @@ The local corrective checkpoint removes the temporary diagnostic helper, tests, 
 
 The F5 test fixture now supplies the owner-only `bin` directory required by production activation normalization and still omits the interpreter. The expected missing-interpreter error remains unchanged. Next: complete local validation and review the unstaged test/documentation changes, then obtain separate approval for a test-correction checkpoint and controlled Linux publication. No commit, publication, rerun, D.3.2 acceptance, or D.3.3 work is authorized in this phase.
 V.3H.1 local validation is complete for the test-only fixture correction. Windows results: 641 collected, 482 passed, 159 Linux-only skips, zero failures; the missing-Python case itself was skipped. Next gate is a separately authorized test-correction checkpoint and controlled Linux publication, then review both runtime results and JUnit zero-skip evidence. D.3.2 acceptance remains pending; D.3.3 remains blocked.
+# D.3.2 closure and next phase
+
+D.3.2 is **ACCEPTED — Linux verified** for the reviewed dependency-environment scope. The owner-reviewed exact-SHA Linux matrix passed 641/641 tests on Python 3.12.16 and Python 3.14.10, with zero failures, skips, or deselections; static quality and JUnit zero-skip validation passed, and production deployment was skipped. See the deployment implementation review and Linux verification plan for workflow identifiers, coverage, warnings, and deferred requirements.
+
+Next proposed phase: **D.3.3 — Controlled Dependency Installation**, ready for separately authorized implementation. This acceptance does not establish production deployment readiness and does not authorize implementation by itself.
+## D.3.3.1 design outcome
+
+D.3.2 is accepted. D.3.3.1 documented the runtime dependency inventory, reproducibility limits, supervised pip invocation contract, resource/network controls, source-build exception design, and recovery matrix. D.3.3.2's fixed offline installer foundation is implemented locally and remains hard-disabled before pip because no approved artifact source exists. Do not enable package installation until the aggregate deadline, artifact identity/provenance, source-resolution policy, and egress controls are reviewed and verified. D.3.3 is not implemented or accepted.
+
+## D.3.3.2 local implementation status
+
+The fixed offline installer foundation, bounded committed runtime-manifest reads, and targeted manifest/signal regressions are implemented locally. Eighteen permanent cases were added (15 portable, three Linux-only), bringing the inventory to 697; Windows validation collected 697 (518 passed, 179 skipped, zero failed). The production path still fails closed because no approved offline wheelhouse exists; synthetic tests do not install packages. I1 aggregate attempt deadline remains **OPEN — mandatory before artifact-source activation or real installation**. Linux verification, source artifact provenance, egress enforcement, and the `sgmllib3k` exception remain open. Next gate: D.3.3.2-C-R narrow corrective implementation review, followed by separately authorized controlled Linux verification. Do not implement the source-build exception or enable package installation under this checkpoint.
+
+### D.3.3.2-C-R.1 — replacement regression
+
+Corrected locally the Linux-only manifest-replacement regression to assert `candidate_source_mismatch`, produced by materialized-source verification before installer launch. Production behavior is unchanged. Linux execution remains pending; C-R1 is not Linux verified or closed. Keep the artifact resolver fail-closed and I1 open. Next gate, after local validation: separately authorized local Linux-validation checkpoint and hosted matrix.

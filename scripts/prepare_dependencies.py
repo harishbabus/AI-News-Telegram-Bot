@@ -6,6 +6,7 @@ import hashlib
 import json
 import math
 import os
+import re
 import shutil
 import signal
 import stat
@@ -41,6 +42,12 @@ print(json.dumps(dict(
 _ACTIVATION_SCRIPT_NAMES = frozenset(
     {"activate", "Activate.ps1", "activate.fish", "activate.csh"}
 )
+_RUNTIME_MANIFEST_NAME = "requirements.txt"
+_INSTALL_TIMEOUT_SECONDS = 600.0
+_INSTALL_SOCKET_TIMEOUT_SECONDS = 30
+_REQUIREMENT_LINE = re.compile(
+    rb"([A-Za-z0-9](?:[A-Za-z0-9._-]*))==([A-Za-z0-9][A-Za-z0-9.!+_-]*)\n?\Z"
+)
 
 
 @dataclass(frozen=True)
@@ -74,6 +81,26 @@ class _WriterSupervisor:
         self.active = True
         self.unresolved = False
         self.writer: subprocess.Popen[bytes] | None = None
+        self.scope_active = False
+        self.installation_state = "not_started"
+        self.installation_lock = threading.Lock()
+        self.deployment_root: Path | None = None
+        self.releases: Path | None = None
+        self.release: Path | None = None
+        self.repository: Path | None = None
+        self.commit_sha: str | None = None
+        self.tree_sha: str | None = None
+        self.entries: tuple[source._TreeEntry, ...] | None = None
+        self.manifest_sha256: str | None = None
+        self.metadata_snapshot: bytes | None = None
+        self.release_identity: tuple[int, int] | None = None
+        self.environment_identity: tuple[int, int] | None = None
+        self.base_probe: dict[str, object] | None = None
+        self.guard_identity: tuple[int, int] | None = None
+        workspace_info = workspace.lstat()
+        self.workspace_identity = (workspace_info.st_dev, workspace_info.st_ino)
+        self.base_sha256: str | None = None
+        self.version: tuple[int, int, int] | None = None
 
     def run(
         self,
@@ -185,6 +212,7 @@ def _writer_guard(
             stream.write((json.dumps(payload, sort_keys=True) + "\n").encode("ascii"))
             stream.flush()
             os.fsync(stream.fileno())
+        supervisor.guard_identity = (original.st_dev, original.st_ino)
         directory_flag = getattr(os, "O_DIRECTORY", 0)
         directory = os.open(state, os.O_RDONLY | directory_flag)
         try:
@@ -206,6 +234,7 @@ def _writer_guard(
                 ):
                     raise PreparationError("dependency_guard_disarm_failed")
                 path.unlink()
+                supervisor.guard_identity = None
             except OSError:
                 raise PreparationError("dependency_guard_disarm_failed") from None
 
@@ -290,6 +319,435 @@ def _run(
             raise PreparationError(f"{stage}_failed")
         output.seek(0)
         return output.read(16385) if capture else b""
+
+
+def _parse_runtime_manifest(content: bytes) -> tuple[str, ...]:
+    """Accept only newline-delimited exact name/version pins."""
+    if not content or len(content) > source._RUNTIME_MANIFEST_LIMIT:
+        raise PreparationError("runtime_manifest_invalid")
+    if not content.endswith(b"\n"):
+        raise PreparationError("runtime_manifest_invalid")
+    names: set[str] = set()
+    requirements: list[str] = []
+    for line in content.splitlines(keepends=True):
+        match = _REQUIREMENT_LINE.fullmatch(line)
+        if match is None:
+            raise PreparationError("runtime_manifest_unsupported")
+        name = match.group(1).decode("ascii")
+        canonical_name = re.sub(r"[-_.]+", "-", name).lower()
+        if canonical_name in names:
+            raise PreparationError("runtime_manifest_invalid")
+        names.add(canonical_name)
+        requirements.append(line[:-1].decode("ascii"))
+    if not requirements:
+        raise PreparationError("runtime_manifest_invalid")
+    return tuple(requirements)
+
+
+def _safe_read_candidate_manifest(attempt: DependencyAttempt) -> bytes:
+    supervisor = attempt._supervisor
+    directory_flag = getattr(os, "O_DIRECTORY", None)
+    nofollow_flag = getattr(os, "O_NOFOLLOW", None)
+    nonblock_flag = getattr(os, "O_NONBLOCK", None)
+    if (
+        sys.platform != "linux"
+        or not isinstance(directory_flag, int)
+        or not isinstance(nofollow_flag, int)
+        or not isinstance(nonblock_flag, int)
+        or os.open not in os.supports_dir_fd
+        or os.stat not in os.supports_dir_fd
+        or os.stat not in os.supports_follow_symlinks
+    ):
+        raise PreparationError("runtime_manifest_inspection_unavailable")
+    if (
+        supervisor.release is None
+        or supervisor.release_identity is None
+        or supervisor.repository is None
+        or supervisor.entries is None
+        or supervisor.commit_sha is None
+    ):
+        raise PreparationError("dependency_attempt_invalid")
+
+    directory_fd = -1
+    file_fd = -1
+    cloexec = getattr(os, "O_CLOEXEC", 0)
+    try:
+        observed_release = supervisor.release.lstat()
+        if (
+            (observed_release.st_dev, observed_release.st_ino)
+            != supervisor.release_identity
+            or observed_release.st_uid != source._effective_uid()
+            or not stat.S_ISDIR(observed_release.st_mode)
+            or stat.S_IMODE(observed_release.st_mode) & 0o077
+        ):
+            raise PreparationError("runtime_manifest_invalid")
+        directory_fd = os.open(
+            supervisor.release,
+            os.O_RDONLY | directory_flag | nofollow_flag | cloexec,
+        )
+        opened_release = os.fstat(directory_fd)
+        if (
+            (opened_release.st_dev, opened_release.st_ino)
+            != supervisor.release_identity
+            or opened_release.st_uid != source._effective_uid()
+            or not stat.S_ISDIR(opened_release.st_mode)
+        ):
+            raise PreparationError("runtime_manifest_invalid")
+        entry = os.stat(
+            _RUNTIME_MANIFEST_NAME, dir_fd=directory_fd, follow_symlinks=False
+        )
+        if (
+            not stat.S_ISREG(entry.st_mode)
+            or entry.st_uid != source._effective_uid()
+            or entry.st_nlink != 1
+            or stat.S_IMODE(entry.st_mode) & 0o077
+            or entry.st_size > source._RUNTIME_MANIFEST_LIMIT
+        ):
+            raise PreparationError("runtime_manifest_invalid")
+        file_fd = os.open(
+            _RUNTIME_MANIFEST_NAME,
+            os.O_RDONLY | nofollow_flag | nonblock_flag | cloexec,
+            dir_fd=directory_fd,
+        )
+        opened = os.fstat(file_fd)
+        identity = (entry.st_dev, entry.st_ino)
+        if (
+            (opened.st_dev, opened.st_ino) != identity
+            or not stat.S_ISREG(opened.st_mode)
+            or opened.st_uid != source._effective_uid()
+            or opened.st_nlink != 1
+            or opened.st_size > source._RUNTIME_MANIFEST_LIMIT
+            or stat.S_IMODE(opened.st_mode) & 0o077
+            or (opened.st_size, opened.st_mtime_ns, opened.st_ctime_ns)
+            != (entry.st_size, entry.st_mtime_ns, entry.st_ctime_ns)
+        ):
+            raise PreparationError("runtime_manifest_invalid")
+        chunks: list[bytes] = []
+        total = 0
+        while total <= source._RUNTIME_MANIFEST_LIMIT:
+            chunk = os.read(
+                file_fd,
+                min(8192, source._RUNTIME_MANIFEST_LIMIT + 1 - total),
+            )
+            if not chunk:
+                break
+            chunks.append(chunk)
+            total += len(chunk)
+        final_fd = os.fstat(file_fd)
+        final_entry = os.stat(
+            _RUNTIME_MANIFEST_NAME, dir_fd=directory_fd, follow_symlinks=False
+        )
+        if (
+            total > source._RUNTIME_MANIFEST_LIMIT
+            or (final_fd.st_dev, final_fd.st_ino) != identity
+            or (final_entry.st_dev, final_entry.st_ino) != identity
+            or (entry.st_size, entry.st_mtime_ns, entry.st_ctime_ns)
+            != (final_entry.st_size, final_entry.st_mtime_ns, final_entry.st_ctime_ns)
+            or (opened.st_uid, opened.st_nlink, stat.S_IMODE(opened.st_mode))
+            != (
+                final_fd.st_uid,
+                final_fd.st_nlink,
+                stat.S_IMODE(final_fd.st_mode),
+            )
+            or (opened.st_size, opened.st_mtime_ns, opened.st_ctime_ns)
+            != (final_fd.st_size, final_fd.st_mtime_ns, final_fd.st_ctime_ns)
+        ):
+            raise PreparationError("runtime_manifest_changed")
+        return b"".join(chunks)
+    except PreparationError:
+        raise
+    except FileNotFoundError:
+        raise PreparationError("runtime_manifest_invalid") from None
+    except OSError:
+        raise PreparationError("runtime_manifest_unavailable") from None
+    finally:
+        if file_fd >= 0:
+            os.close(file_fd)
+        if directory_fd >= 0:
+            os.close(directory_fd)
+
+
+def _write_manifest_snapshot(attempt: DependencyAttempt, content: bytes) -> Path:
+    supervisor = attempt._supervisor
+    workspace = supervisor.workspace
+    try:
+        info = workspace.lstat()
+        if (
+            not stat.S_ISDIR(info.st_mode)
+            or info.st_uid != source._effective_uid()
+            or stat.S_IMODE(info.st_mode) & 0o077
+            or (info.st_dev, info.st_ino) != supervisor.workspace_identity
+        ):
+            raise PreparationError("runtime_manifest_snapshot_failed")
+        path = workspace / "runtime-requirements.txt"
+        flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL
+        flags |= getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_CLOEXEC", 0)
+        descriptor = os.open(path, flags, 0o600)
+        try:
+            original = os.fstat(descriptor)
+            if (
+                not stat.S_ISREG(original.st_mode)
+                or original.st_uid != source._effective_uid()
+                or original.st_nlink != 1
+                or stat.S_IMODE(original.st_mode) & 0o077
+            ):
+                raise PreparationError("runtime_manifest_snapshot_failed")
+            view = memoryview(content)
+            while view:
+                written = os.write(descriptor, view)
+                if written <= 0:
+                    raise PreparationError("runtime_manifest_snapshot_failed")
+                view = view[written:]
+            os.fsync(descriptor)
+            completed = os.fstat(descriptor)
+            linked = path.lstat()
+            if (
+                (completed.st_dev, completed.st_ino)
+                != (original.st_dev, original.st_ino)
+                or (linked.st_dev, linked.st_ino) != (original.st_dev, original.st_ino)
+                or completed.st_size != len(content)
+                or completed.st_nlink != 1
+                or stat.S_IMODE(completed.st_mode) & 0o077
+            ):
+                raise PreparationError("runtime_manifest_snapshot_failed")
+        finally:
+            os.close(descriptor)
+        return path
+    except PreparationError:
+        raise
+    except OSError:
+        raise PreparationError("runtime_manifest_snapshot_failed") from None
+
+
+def _approved_offline_wheelhouse(attempt: DependencyAttempt) -> Path:
+    """Fail closed until a reviewed offline artifact source is provisioned."""
+    del attempt
+    raise PreparationError("dependency_offline_artifacts_unavailable")
+
+
+def _installer_arguments(manifest: Path, wheelhouse: Path) -> tuple[str, ...]:
+    return (
+        "-m",
+        "pip",
+        "--isolated",
+        "install",
+        "--disable-pip-version-check",
+        "--no-input",
+        "--require-virtualenv",
+        "--no-cache-dir",
+        "--retries",
+        "0",
+        "--timeout",
+        str(_INSTALL_SOCKET_TIMEOUT_SECONDS),
+        "--no-index",
+        "--only-binary=:all:",
+        "--find-links",
+        os.fspath(wheelhouse),
+        "--requirement",
+        os.fspath(manifest),
+    )
+
+
+def _verify_attempt_source(attempt: DependencyAttempt) -> None:
+    supervisor = attempt._supervisor
+    if (
+        supervisor.deployment_root is None
+        or supervisor.releases is None
+        or supervisor.release is None
+        or supervisor.repository is None
+        or supervisor.commit_sha is None
+        or supervisor.tree_sha is None
+        or supervisor.entries is None
+        or supervisor.manifest_sha256 is None
+        or supervisor.metadata_snapshot is None
+        or supervisor.release_identity is None
+    ):
+        raise PreparationError("dependency_attempt_invalid")
+    try:
+        release_info = supervisor.release.lstat()
+        if (
+            (release_info.st_dev, release_info.st_ino) != supervisor.release_identity
+            or release_info.st_uid != source._effective_uid()
+            or not stat.S_ISDIR(release_info.st_mode)
+        ):
+            raise PreparationError("dependency_attempt_invalid")
+        commit, tree, entries = source._verify_commit(
+            supervisor.repository, supervisor.commit_sha
+        )
+        if (
+            commit != supervisor.commit_sha
+            or tree != supervisor.tree_sha
+            or tuple(entries) != supervisor.entries
+            or source._manifest_fingerprint(supervisor.repository, entries)
+            != supervisor.manifest_sha256
+        ):
+            raise PreparationError("runtime_manifest_changed")
+        manifest_entry = next(
+            (
+                entry
+                for entry in entries
+                if entry.relative_path == _RUNTIME_MANIFEST_NAME
+            ),
+            None,
+        )
+        if manifest_entry is None:
+            raise PreparationError("runtime_manifest_invalid")
+        committed_manifest = source._read_runtime_manifest_blob(
+            supervisor.repository, manifest_entry.object_id
+        )
+        actual_manifest = _safe_read_candidate_manifest(attempt)
+        if actual_manifest != committed_manifest:
+            raise PreparationError("runtime_manifest_changed")
+        _parse_runtime_manifest(actual_manifest)
+        source._check_current_and_previous(
+            supervisor.deployment_root, supervisor.releases, supervisor.release
+        )
+        source._validate_existing_release(
+            supervisor.repository,
+            supervisor.release,
+            commit,
+            tree,
+            entries,
+            supervisor.manifest_sha256,
+            allow_attempt_venv=True,
+        )
+        if (supervisor.release / source._METADATA_NAME).read_bytes() != (
+            supervisor.metadata_snapshot
+        ):
+            raise PreparationError("source_metadata_changed")
+    except PreparationError:
+        raise
+    except (OSError, RuntimeError):
+        raise PreparationError("runtime_manifest_unavailable") from None
+
+
+def _verify_installer_scope(attempt: DependencyAttempt) -> None:
+    supervisor = attempt._supervisor
+    if supervisor.interruption.pending:
+        raise PreparationError("dependency_attempt_interrupted")
+    if supervisor.unresolved or supervisor.writer is not None:
+        raise PreparationError("dependency_recovery_required")
+    if (
+        not supervisor.active
+        or not supervisor.scope_active
+        or threading.current_thread() is not threading.main_thread()
+        or supervisor.environment_python != attempt.python
+        or attempt.base_python != supervisor.base
+        or supervisor.environment_identity is None
+        or supervisor.guard_identity is None
+        or supervisor.base_sha256 != attempt.base_sha256
+        or supervisor.version != attempt.version
+        or supervisor.deployment_root is None
+        or supervisor.releases is None
+        or supervisor.release is None
+        or supervisor.commit_sha is None
+    ):
+        raise PreparationError("dependency_attempt_invalid")
+    expected_release = supervisor.releases / supervisor.commit_sha
+    if (
+        attempt.release != expected_release
+        or attempt.environment != expected_release / ".venv"
+        or attempt.python != attempt.environment / "bin" / "python"
+        or attempt.base_sha256 != _trusted_base(attempt.base_python)[1]
+    ):
+        raise PreparationError("dependency_attempt_invalid")
+    try:
+        workspace_info = supervisor.workspace.lstat()
+        guard = supervisor.workspace.parent / source._WRITER_GUARD_NAME
+        guard_info = guard.lstat()
+        environment_info = attempt.environment.lstat()
+        if (
+            (workspace_info.st_dev, workspace_info.st_ino)
+            != supervisor.workspace_identity
+            or workspace_info.st_uid != source._effective_uid()
+            or not stat.S_ISDIR(workspace_info.st_mode)
+            or stat.S_IMODE(workspace_info.st_mode) & 0o077
+            or (guard_info.st_dev, guard_info.st_ino) != supervisor.guard_identity
+            or guard_info.st_uid != source._effective_uid()
+            or not stat.S_ISREG(guard_info.st_mode)
+            or stat.S_IMODE(guard_info.st_mode) & 0o077
+            or guard_info.st_nlink != 1
+            or (environment_info.st_dev, environment_info.st_ino)
+            != supervisor.environment_identity
+            or environment_info.st_uid != source._effective_uid()
+            or not stat.S_ISDIR(environment_info.st_mode)
+            or stat.S_IMODE(environment_info.st_mode) & 0o077
+        ):
+            raise PreparationError("dependency_attempt_invalid")
+        source._check_current_and_previous(
+            supervisor.deployment_root, supervisor.releases, attempt.release
+        )
+    except PreparationError:
+        raise
+    except OSError:
+        raise PreparationError("dependency_attempt_invalid") from None
+
+
+def _install_runtime_dependencies(attempt: DependencyAttempt) -> None:
+    """Run the fixed offline installer once inside the live preparation attempt."""
+    if not isinstance(attempt, DependencyAttempt) or not isinstance(
+        attempt._supervisor, _WriterSupervisor
+    ):
+        raise PreparationError("dependency_attempt_invalid")
+    supervisor = attempt._supervisor
+    if not supervisor.installation_lock.acquire(blocking=False):
+        raise PreparationError("dependency_installation_in_progress")
+    try:
+        if supervisor.installation_state != "not_started":
+            raise PreparationError("dependency_installation_already_attempted")
+        supervisor.installation_state = "running"
+        try:
+            _verify_installer_scope(attempt)
+            _verify_attempt_source(attempt)
+            manifest = _safe_read_candidate_manifest(attempt)
+            _parse_runtime_manifest(manifest)
+            manifest_entry = next(
+                (
+                    entry
+                    for entry in supervisor.entries or ()
+                    if entry.relative_path == _RUNTIME_MANIFEST_NAME
+                ),
+                None,
+            )
+            if manifest_entry is None or supervisor.repository is None:
+                raise PreparationError("runtime_manifest_invalid")
+            committed = source._read_runtime_manifest_blob(
+                supervisor.repository, manifest_entry.object_id
+            )
+            if manifest != committed:
+                raise PreparationError("runtime_manifest_changed")
+            snapshot = _write_manifest_snapshot(attempt, manifest)
+            wheelhouse = _approved_offline_wheelhouse(attempt)
+            supervisor.run(
+                attempt.python,
+                _installer_arguments(snapshot, wheelhouse),
+                _INSTALL_TIMEOUT_SECONDS,
+                "dependency_installation",
+            )
+            _verify_installer_scope(attempt)
+            _verify_attempt_source(attempt)
+            if _safe_read_candidate_manifest(attempt) != manifest:
+                raise PreparationError("runtime_manifest_changed")
+            base, digest = _trusted_base(attempt.base_python)
+            if base != attempt.base_python or digest != attempt.base_sha256:
+                raise PreparationError("base_python_identity_changed")
+            if supervisor.base_probe is None:
+                raise PreparationError("dependency_attempt_invalid")
+            _check_environment(
+                attempt.environment,
+                attempt.base_python,
+                attempt.base_sha256,
+                supervisor.base_probe,
+                attempt.version,
+                supervisor,
+            )
+            _verify_installer_scope(attempt)
+        except BaseException:
+            supervisor.installation_state = "failed"
+            raise
+        supervisor.installation_state = "succeeded"
+    finally:
+        supervisor.installation_lock.release()
 
 
 def _probe(
@@ -634,11 +1092,25 @@ def dependency_preparation(
             base, digest = _trusted_base(base_python)
             with _scratch_workspace(state) as workspace:
                 supervisor = _WriterSupervisor(workspace, base, interruption)
+                release_info = release.lstat()
+                supervisor.deployment_root = root
+                supervisor.releases = releases
+                supervisor.release = release
+                supervisor.repository = repository
+                supervisor.commit_sha = sha
+                supervisor.tree_sha = tree
+                supervisor.entries = tuple(entries)
+                supervisor.manifest_sha256 = manifest
+                supervisor.metadata_snapshot = metadata
+                supervisor.release_identity = (release_info.st_dev, release_info.st_ino)
+                supervisor.base_sha256 = digest
                 with _writer_guard(state, sha, supervisor):
                     probe = _probe(base, supervisor, "base_python_probe")
+                    supervisor.base_probe = probe
                     version = _base_version(
                         probe, allow_python314_for_tests=allow_python314_for_tests
                     )
+                    supervisor.version = version
                     try:
                         env.mkdir(mode=0o700)
                     except FileExistsError:
@@ -646,6 +1118,7 @@ def dependency_preparation(
                     except OSError:
                         raise PreparationError("environment_create_failed") from None
                     created = env.lstat()
+                    supervisor.environment_identity = (created.st_dev, created.st_ino)
                     retain = False
                     try:
                         source._check_owned_private_directory(env)
@@ -685,9 +1158,19 @@ def dependency_preparation(
                             raise PreparationError("source_metadata_changed")
                         if interruption.pending:
                             raise PreparationError("dependency_attempt_interrupted")
-                        yield DependencyAttempt(
-                            release, env, executable, base, digest, version, supervisor
-                        )
+                        supervisor.scope_active = True
+                        try:
+                            yield DependencyAttempt(
+                                release,
+                                env,
+                                executable,
+                                base,
+                                digest,
+                                version,
+                                supervisor,
+                            )
+                        finally:
+                            supervisor.scope_active = False
                     except PreparationError as exc:
                         retain = exc.category == "dependency_recovery_required"
                         raise

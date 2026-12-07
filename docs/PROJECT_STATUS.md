@@ -1,6 +1,6 @@
 # Project status
 
-Last updated 2026-12-04.
+Last updated 2026-12-06.
 
 ## Phase and repository
 
@@ -504,3 +504,19 @@ Post-removal Windows validation collected 641 tests: 482 passed, 159 platform sk
 
 The owner-reviewed run 47661366025 reported 641 collected, 640 passed, one failed, zero skipped on each Linux runtime (Python 3.12.16 and 3.14.10); JUnit XML was generated, static quality passed, and production deployment was skipped. The remaining `environment_normalization_failed` result was caused by the missing-Python fault fixture omitting the required `bin` directory. The fixture now creates an owner-only `bin` directory while still omitting the executable, so strict validation can reach the intended `environment_python_missing` result. Production source is unchanged. Local validation and the Linux-only case remain pending; D.3.2 is not accepted.
 Local V.3H.1 checks passed: Ruff, Black, strict MyPy, dependency consistency, Python 3.12 grammar check, and diff check. Dependency-preparation tests collected 77 (12 passed, 65 Linux-only skipped); Personal Finance passed 338; the full 641-test suite passed 482 with 159 platform skips and no failures. Coverage: 6,357 statements, 4,298 covered, 2,059 missing (68%). Bash and Linux validation were unavailable. The corrected missing-Python fixture case was skipped on Windows and needs Linux verification. Production source remains unchanged; no commit or publication was made.
+# D.3.2 — ACCEPTED (Linux verified)
+
+Formal closure is based on owner-reviewed Quality and Deployment Gate run 47662698477, attempt 1, for `b0e7198ab9fbcae1049c2135522611b45de123e2`. Static quality and both Linux regression jobs succeeded; production deployment was skipped. Python 3.12.16 and 3.14.10 each passed all 641 tests with zero failures, skips, or deselections. The JUnit zero-skip validation succeeded. F1–F5 are resolved within the tested scope. Full run and coverage evidence is recorded in `docs/deployment/DEPENDENCY_PREPARATION_IMPLEMENTATION_REVIEW.md`.
+
+This acceptance is limited to D.3.2 dependency-environment preparation. Production VM compatibility, operational resource and egress controls, metadata transition, activation, rollback, and readiness verification remain deferred. D.3.3 — Controlled Dependency Installation — is ready for separate implementation authorization; it has not begun.
+## D.3.3.1 — Dependency installation design
+
+D.3.2 remains formally accepted and Linux verified. D.3.3.1 documented the controlled-installation contract and dependency inventory. D.3.3.2's private, one-shot, wheel-only installer foundation is implemented locally and remains fail-closed because no approved offline artifact source exists. Linux verification, artifact provenance, OS-level egress enforcement, and the `sgmllib3k==1.0.0` exception remain unresolved. D.3.3 is not complete or accepted.
+
+## D.3.3.2 local implementation status
+
+The fixed private offline installer foundation is implemented locally in `scripts/prepare_dependencies.py`. The runtime manifest has one shared 64 KiB committed-blob limit, enforced through immutable Git object type and size preflight in fingerprinting, materialization, and dependency preparation. Eighteen targeted permanent cases were added: 15 portable and three Linux-only. The permanent suite now collects 697 tests; Windows validation collected 697 (518 passed, 179 Linux-only skipped, zero failed), with the 118-case dependency-preparation module reporting 33 passed and 85 skipped. The artifact resolver still fails closed before pip; synthetic invocations do not install packages. I1 aggregate deadline remains **OPEN — mandatory before artifact-source activation or real installation**. Linux verification and the artifact provenance/egress gates remain open. See `docs/deployment/CONTROLLED_DEPENDENCY_INSTALLATION_DESIGN.md` for coverage and validation detail. D.3.3.2 is not Linux accepted; D.3.3 is not complete.
+
+### D.3.3.2-C-R.1 — C-R1 test-only correction
+
+The materialized-manifest replacement test now asserts `candidate_source_mismatch`, the category raised by `_verify_materialized_source` during `_validate_existing_release` before installer launch. Production source, validation order, and exception categories are unchanged. The Linux-only test remains pending hosted execution; this does not close C-R1. The permanent inventory remains 697. I1 remains **OPEN — mandatory before artifact-source activation or real installation**.

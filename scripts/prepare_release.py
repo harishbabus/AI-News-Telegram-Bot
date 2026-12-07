@@ -32,6 +32,7 @@ except ImportError:  # pragma: no cover - exercised on Windows
 
 _FULL_SHA = re.compile(r"[0-9a-fA-F]{40}\Z")
 _RUNTIME_MANIFESTS = ("requirements.txt",)
+_RUNTIME_MANIFEST_LIMIT = 64 * 1024
 _METADATA_NAME = ".release.json"
 _LOCK_RELATIVE_PATH = Path("shared") / "state" / "operations.lock"
 _WRITER_GUARD_NAME = "dependency-writer-inflight.json"
@@ -93,6 +94,37 @@ def _git(repository: Path, *arguments: str) -> bytes:
     if result.returncode != 0:
         raise PreparationError("git_operation_failed")
     return result.stdout
+
+
+def _read_runtime_manifest_blob(repository: Path, object_id: str) -> bytes:
+    """Read one exact runtime-manifest blob after validating its bounded size."""
+    if not isinstance(object_id, str) or _FULL_SHA.fullmatch(object_id) is None:
+        raise PreparationError("runtime_manifest_object_invalid")
+    try:
+        object_type = _git(repository, "cat-file", "-t", object_id)
+    except PreparationError:
+        raise PreparationError("runtime_manifest_object_unavailable") from None
+    if object_type != b"blob\n":
+        raise PreparationError("runtime_manifest_object_type_invalid")
+    try:
+        size_output = _git(repository, "cat-file", "-s", object_id)
+    except PreparationError:
+        raise PreparationError("runtime_manifest_object_unavailable") from None
+    if re.fullmatch(rb"(?:0|[1-9][0-9]*)\n", size_output) is None:
+        raise PreparationError("runtime_manifest_object_size_invalid")
+    size_digits = size_output[:-1]
+    if len(size_digits) > len(str(_RUNTIME_MANIFEST_LIMIT)):
+        raise PreparationError("runtime_manifest_oversized")
+    declared_size = int(size_digits)
+    if declared_size > _RUNTIME_MANIFEST_LIMIT:
+        raise PreparationError("runtime_manifest_oversized")
+    try:
+        content = _git(repository, "cat-file", "blob", object_id)
+    except PreparationError:
+        raise PreparationError("runtime_manifest_object_unavailable") from None
+    if len(content) != declared_size:
+        raise PreparationError("runtime_manifest_object_size_mismatch")
+    return content
 
 
 def _canonical_sha(value: str) -> str:
@@ -243,7 +275,7 @@ def _manifest_fingerprint(repository: Path, entries: list[_TreeEntry]) -> str | 
         if entry is None:
             continue
         found = True
-        content = _git(repository, "cat-file", "blob", entry.object_id)
+        content = _read_runtime_manifest_blob(repository, entry.object_id)
         digest.update(name.encode("utf-8"))
         digest.update(b"\0")
         digest.update(content)
@@ -260,7 +292,11 @@ def _write_tree(repository: Path, entries: list[_TreeEntry], destination: Path) 
                 parent = parent / part
                 _ensure_private_directory(parent)
             target = parent / parts[-1]
-            content = _git(repository, "cat-file", "blob", entry.object_id)
+            content = (
+                _read_runtime_manifest_blob(repository, entry.object_id)
+                if entry.relative_path in _RUNTIME_MANIFESTS
+                else _git(repository, "cat-file", "blob", entry.object_id)
+            )
             descriptor = os.open(
                 target,
                 os.O_WRONLY | os.O_CREAT | os.O_EXCL,
@@ -469,7 +505,11 @@ def _verify_materialized_source(
         raise PreparationError("candidate_source_layout_mismatch")
     for relative, entry in expected.items():
         candidate_file = source_root.joinpath(*PurePosixPath(relative).parts)
-        committed = _git(repository, "cat-file", "blob", entry.object_id)
+        committed = (
+            _read_runtime_manifest_blob(repository, entry.object_id)
+            if relative in _RUNTIME_MANIFESTS
+            else _git(repository, "cat-file", "blob", entry.object_id)
+        )
         try:
             if candidate_file.read_bytes() != committed:
                 raise PreparationError("candidate_source_mismatch")
