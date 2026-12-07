@@ -42,6 +42,16 @@ report; do not describe them as market closes.
 
 ## Exact-revision deployment and no-send validation
 
+Before either runner is used, `logs/` must be owned by the application account
+and must not be group- or world-writable; mode `0700` is the preferred
+single-account setting. Any existing runner log file must be a regular,
+non-symlink file owned by that account and private from group/other access;
+use mode `0600`. The runners create missing log files under `umask 077`.
+Check only the runner's named log files, preserve their contents, and do not
+recursively change log permissions. The AI News runner uses `cron.log` and
+`runner-ai-news.log`; Personal Finance uses `personal_finance.log` and
+`runner-personal-finance.log`.
+
 Obtain the approved commit in the VM's local Git object store through the
 approved Git access process. Confirm the checkout is clean, then run the
 conventional deployment script from the repository root with that full SHA:
@@ -58,6 +68,40 @@ records the prior revision at the shared operational-state path. It does not
 fetch `main`, install packages, run either application, or change cron. On a
 post-checkout validation failure it checks out the previous revision; inspect
 the reported rollback result before proceeding.
+
+### One-time bootstrap when the current checkout has an older deploy script
+
+If the current checkout does not contain this exact-SHA script, do not run its
+legacy `scripts/deploy.sh`. Fetch the approved target through the normal Git
+remote, verify `FETCH_HEAD` is the approved full SHA, and confirm the checkout
+is clean and its runtime manifest is unchanged. Extract only the script blob
+with `git cat-file blob <sha>:scripts/deploy.sh` into a mode-`0700` temporary
+directory outside the repository. Verify the extracted file's `git hash-object`
+matches `git rev-parse <sha>:scripts/deploy.sh`, and run `bash -n` on it.
+
+This script resolves the application root as the parent of the directory
+containing `BASH_SOURCE[0]`; it has no `APP_ROOT` override and sources no
+project helper. To preserve that resolution while keeping the script contents
+outside the checkout, create a temporary symlink with a unique name in the
+existing repository `scripts/` directory pointing to the extracted file.
+Temporarily append only that anchored symlink path to `.git/info/exclude`,
+after saving the original exclude file outside the checkout. Verify Git reports
+a clean worktree and `git check-ignore` recognizes the symlink. Invoke the
+symlink from the repository root with the exact target SHA. Do not acquire the
+operations lock in the wrapper: the candidate script acquires the shared lock
+itself, and an outer exclusive lock would self-deadlock. The candidate checks
+its computed repository root before checkout and performs its normal
+configuration, venv, manifest, writer-guard, rollback, and lock checks.
+
+After the candidate exits, remove the symlink, restore the original
+`.git/info/exclude` byte-for-byte (or remove the temporary exclude file if none
+existed), remove the extracted script and temporary directory, then verify the
+deployed SHA and a clean worktree. Keep a separately secured `.env` backup
+outside the repository before any configuration edit. If post-deployment
+validation fails, use the deployed candidate script to restore the recorded
+previous SHA, then restore `.env` from that backup. This bootstrap is a
+one-time operator procedure; it does not add a permanent utility or change the
+tracked deployment script.
 
 For each no-send check, acquire the same shared lock used by the runners. From
 the repository root, validate imports without invoking either entry point:
@@ -88,21 +132,31 @@ only the Finance-specific keys listed above through the approved configuration
 process; preserve `BOT_TOKEN`, `CHAT_ID`, and all other AI News settings.
 Retain logs for diagnosis.
 
-After separate authorization, execute exactly one Finance run with an operator
-present and verify the sanitized outcome and Telegram acceptance. Exit code 3
-means a degraded report may already have been delivered; do not automatically
-retry it. Keep cron disabled if delivery status is ambiguous.
+The approved first live Finance run completed on 2026-12-07 10:11:58–10:12:02
+UTC (15:41:58–15:42:02 IST), with runner exit 0, feature status `AVAILABLE`,
+application status `SUCCESS`, and Telegram API acceptance. The operator
+confirmed receipt in the Finance channel. The application log did not expose
+quote ages or the ratio value. No automatic retry was performed.
 
-Only after successful live delivery and separate schedule approval, add the
-Personal Finance runner to the VM crontab at `35 1 * * *` (01:35 UTC / 07:05
-IST). Preserve the AI News entry at `30 0 * * *`. Verify one scheduled
-execution, its exit status and Finance log entry, and confirm no duplicate
-Actions scheduler remains. Roll back scheduling by removing only the Finance
-cron entry; leave AI News unchanged.
+After that confirmed delivery, one Finance cron entry was installed at
+`35 1 * * *` (01:35 UTC / 07:05 IST), invoking the absolute production path
+`/bin/bash /home/ubuntu/projects/AI-News-Telegram-Bot/scripts/run_personal_finance.sh`.
+The existing AI News entry remains `30 0 * * *` (00:30 UTC / 06:00 IST).
+The updated user crontab was backed up outside the repository in a private
+owner-only directory and file before installation. For schedule rollback,
+restore that saved crontab or remove only the Finance line; retain the AI News
+entry. The runner handles its own logs, so the cron entry adds no redirection.
 
-The VM audit previously recorded the AI News cron, Python 3.12.3, x86_64, an
-existing venv, and matching runtime pins. The later configuration audit
-recorded `.env` mode `0600`. These are historical observations and must be
-rechecked during the approved deployment window. Gold API thresholds,
-redistribution terms, actual message delivery, proxy/egress behavior, and
-rollback rehearsal remain operational approval items.
+The next expected executions are 2026-12-08 00:30 UTC / 06:00 IST for AI News
+and 2026-12-08 01:35 UTC / 07:05 IST for Finance. Cron activation is verified;
+the first naturally scheduled executions and their logs are still pending
+verification. Do not manually run either application as a schedule check.
+
+Production checkout remains at the verified delivery revision. The one-time
+bootstrap procedure and the required `logs/` mode `0700` and existing log mode
+`0600` correction are recorded above. Finance thresholds were approved and
+applied as documented earlier. Gold API redistribution permission has not
+been established; the operator deferred clarification until after the first
+private report, so it remains an outstanding consideration for ongoing
+automated distribution. Advanced dependency and release infrastructure
+remains deferred and inactive.

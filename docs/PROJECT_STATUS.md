@@ -577,10 +577,10 @@ The concise [Personal Finance MVP deployment runbook](deployment/PERSONAL_FINANC
 
 ### Simplified MVP delivery stages
 
-1. **Minimum readiness adjustments:** complete this stage's deployment control and workflow changes; review the new shell integration tests and decide the provisional provider/freshness policy.
-2. **Consolidated checkpoint and hosted Linux verification:** checkpoint preserved work and pass static quality plus the full suite on Python 3.12 and 3.14, including parser and deploy-script tests.
-3. **Production configuration and controlled deployment:** verify current VM state and secure configuration, deploy the exact tested SHA manually, and keep the Finance schedule disabled.
-4. **First live Personal Finance report:** one separately approved operator-observed run and delivery confirmation.
-5. **Cron scheduling and verification:** only after live success, add Finance cron at `35 1 * * *` and verify one scheduled run without duplicate AI News delivery.
+1. **Minimum readiness adjustments — complete.** Conventional exact-revision deployment, safe rollback checks, runner log permissions, and workflow safety are in place.
+2. **Consolidated checkpoint and hosted Linux verification — complete.** Commit `1de1e8fe9e7c351403b0e3e8738907da52e00eb4` passed the accepted hosted quality gate on Python 3.12 and 3.14; the main quality run also passed.
+3. **Production configuration and controlled deployment — complete.** The verified revision is deployed on the existing VM; the existing venv was reused without package installation.
+4. **First live Personal Finance report — complete.** The live run returned exit 0 with feature `AVAILABLE`, application `SUCCESS`, Telegram API acceptance, and operator-confirmed channel receipt.
+5. **Cron scheduling — active; first scheduled verification pending.** AI News remains at `30 0 * * *` (00:30 UTC / 06:00 IST); exactly one Finance entry is installed at `35 1 * * *` (01:35 UTC / 07:05 IST). The first natural executions and corresponding logs have not yet been verified.
 
-Stage 1 implementation is locally complete; Linux behavior and the consolidated checkpoint remain pending. This does not mark D.3.3 complete or operational dependency installation ready.
+Gold API redistribution permission remains unconfirmed and is an outstanding operational consideration for ongoing automated distribution; it was deferred for the initial private report. The approved thresholds remain operating choices, not provider guarantees. This MVP progress does not mark D.3.3 complete or make custom dependency installation operationally ready.
