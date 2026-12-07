@@ -96,6 +96,9 @@ def deployment_repository(
     initial_sha = _commit(repository, "initial")
     (repository / "revision.txt").write_text("candidate\n", encoding="utf-8")
     target_sha = _commit(repository, "candidate")
+    _git(repository, "checkout", "--detach", initial_sha)
+    assert _git(repository, "rev-parse", "HEAD") == initial_sha
+    assert not _git(repository, "status", "--porcelain=v1", "--untracked-files=all")
 
     capture = tmp_path / "python-calls.txt"
     pip_count = tmp_path / "pip-count.txt"
@@ -167,7 +170,7 @@ def test_deploy_rejects_runtime_manifest_change_before_checkout(
     repository, initial_sha, _, environment = deployment_repository
     (repository / "requirements.txt").write_text("requests==2.0\n", encoding="utf-8")
     target_sha = _commit(repository, "runtime manifest change")
-    (repository / "requirements.txt").write_text("requests==1.0\n", encoding="utf-8")
+    _git(repository, "checkout", "--detach", initial_sha)
 
     completed = _run_deploy(repository, target_sha, environment)
 
