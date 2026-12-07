@@ -213,3 +213,11 @@ The fixed offline installer foundation, bounded committed runtime-manifest reads
 ### D.3.3.2-C-R.1 — replacement regression
 
 Corrected locally the Linux-only manifest-replacement regression to assert `candidate_source_mismatch`, produced by materialized-source verification before installer launch. Production behavior is unchanged. Linux execution remains pending; C-R1 is not Linux verified or closed. Keep the artifact resolver fail-closed and I1 open. Next gate, after local validation: separately authorized local Linux-validation checkpoint and hosted matrix.
+
+### D.3.3.2-V.3C — F6 pending-signal regression
+
+Both Linux jobs in run 47749666582 (attempt 1; checkpoint `4d2d6757b99f3c5b756ea864d9a23aadb078ed86`) failed the same node, each with 697 collected, 696 passed, one failed and zero skipped. The test now checks both the installer preflight's `dependency_attempt_interrupted` rejection and the enclosing context's propagation of the latched interruption. A body-completion marker protects the inner assertions; teardown checks cover restored SIGINT/SIGTERM handlers, removal of the guard, environment and scratch workspace, and unchanged schema v1 metadata. This is test-only; Linux revalidation remains pending and F6 is not closed.
+
+Next gate: locally validate the correction, then separately authorize a checkpoint and controlled Linux matrix on Python 3.12 and 3.14. Require all 697 tests to pass with zero failures/skips/deselections, successful JUnit zero-skip validation, static quality success, and production deployment skipped. I1 remains **OPEN — mandatory before artifact-source activation or real installation**. Keep the candidate installer fail-closed; D.3.3.2 is not Linux accepted.
+
+V.3C local Windows checks passed: 697 collected, 518 passed, 179 Linux-only skipped, zero failed; the corrected node itself was skipped. Ruff, Black, strict MyPy, pip check and Python 3.12 grammar validation passed. F6 is corrected locally but remains Linux pending. Recommended next gate is D.3.3.2-V.3D local corrective checkpoint review; publication and hosted verification require that separate authorization. Preserve I1 as open and keep the artifact resolver disabled.

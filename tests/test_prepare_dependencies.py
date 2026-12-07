@@ -1766,25 +1766,39 @@ def test_installer_rejects_pending_signal_before_launch_and_restores_handlers(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     before = (signal.getsignal(signal.SIGINT), signal.getsignal(signal.SIGTERM))
-    with attempt() as prepared:
-        guard = prepared._supervisor.workspace.parent / (
-            release_module._WRITER_GUARD_NAME
-        )
-        prepared._supervisor.interruption.pending = True
-        monkeypatch.setattr(
-            prepared._supervisor,
-            "run",
-            lambda *args, **kwargs: pytest.fail("Installer stage launched"),
-        )
-        with pytest.raises(PreparationError, match="^dependency_attempt_interrupted$"):
-            deps._install_runtime_dependencies(prepared)
-        assert prepared._supervisor.installation_state == "failed"
-        assert guard.is_file()
-        with pytest.raises(
-            PreparationError, match="^dependency_installation_already_attempted$"
-        ):
-            deps._install_runtime_dependencies(prepared)
-    assert not (
-        prepared._supervisor.workspace.parent / release_module._WRITER_GUARD_NAME
-    ).exists()
+    body_completed = False
+    with pytest.raises(PreparationError, match="^dependency_attempt_interrupted$"):
+        with attempt() as prepared:
+            workspace = prepared._supervisor.workspace
+            guard = workspace.parent / release_module._WRITER_GUARD_NAME
+            environment = prepared.environment
+            metadata_path = prepared.release / release_module._METADATA_NAME
+            metadata = metadata_path.read_bytes()
+
+            prepared._supervisor.interruption.pending = True
+            assert prepared._supervisor.interruption.pending
+            monkeypatch.setattr(
+                prepared._supervisor,
+                "run",
+                lambda *args, **kwargs: pytest.fail("Installer stage launched"),
+            )
+            with pytest.raises(
+                PreparationError, match="^dependency_attempt_interrupted$"
+            ):
+                deps._install_runtime_dependencies(prepared)
+            assert prepared._supervisor.installation_state == "failed"
+            assert guard.is_file()
+            with pytest.raises(
+                PreparationError,
+                match="^dependency_installation_already_attempted$",
+            ):
+                deps._install_runtime_dependencies(prepared)
+            body_completed = True
+
+    assert body_completed
+    assert not guard.exists()
+    assert not environment.exists()
+    assert not workspace.exists()
+    assert metadata_path.read_bytes() == metadata
+    assert json.loads(metadata)["schema_version"] == 1
     assert (signal.getsignal(signal.SIGINT), signal.getsignal(signal.SIGTERM)) == before
