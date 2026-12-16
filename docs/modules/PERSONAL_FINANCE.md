@@ -2,11 +2,11 @@
 
 ## Purpose and initial scope
 
-Personal Finance will deliver automated market information, indicators, analytics, and alerts through Telegram. Its first feature is a daily Gold–Silver Ratio report. The commodity domain, retrieval, freshness, typed feature outcomes, presentation, destination-bound delivery, and injected application service are implemented. Entry point assembly, production configuration, and scheduling are future work.
+Personal Finance delivers a daily public-market report through Telegram. The production module retrieves gold and silver USD spot quotes, calculates the Gold–Silver Ratio, converts commodity prices using USD/INR, and reports USD/INR and EUR/INR reference rates. It has an independent entry point, configuration, runner, Telegram destination, and VM cron schedule. V1.2 adds externalized daily SQLite history; historical analytics, backfill, dashboards, and media delivery remain planned checkpoints.
 
 ## Implemented package and proposed extensions
 
-The Finance implementation through Phase 1.13 includes these files.
+The current implementation includes the commodity, currency, and history packages below.
 
 ```text
 personal_finance/
@@ -15,6 +15,11 @@ personal_finance/
     settings.py
     delivery.py
     application.py
+    currency/
+        models.py
+        provider.py
+        conversion.py
+        formatter.py
     commodities/
         __init__.py
         models.py
@@ -26,6 +31,12 @@ personal_finance/
         freshness.py
         feature.py
         result_formatter.py
+    history/
+        models.py
+        observation_factory.py
+        repository.py
+app/
+    personal_finance_main.py
 tests/
     personal_finance/
         __init__.py
@@ -43,9 +54,7 @@ tests/
         test_finance_application.py
 ```
 
-The proposed structure adds an entry point under `app/`, orchestration under `services/`, and a runner under `scripts/` when those steps are approved.
-
-Market data, currencies, fixed income, portfolio, indicators, alerts, and analytics are conceptual future domain packages.
+Historical analytics and charting are future work. Zerodha, Kite, SBI PPF, personal portfolio data, paid market APIs, and trading remain deferred.
 
 ## Domain design
 
@@ -234,7 +243,7 @@ The intended production AI News and Finance destinations are Telegram channels. 
 
 The compact daily report can append a separate `CURRENCY` section. `FrankfurterCurrencyProvider` requests direct daily blended reference rates for USD/INR and EUR/INR using the existing `requests` dependency. Frankfurter's documented rates endpoint has one base currency with one or more quote currencies; because the report requires the direct USD/INR pair without deriving a cross rate, the application makes two independent direct-pair requests. Each response is validated independently for the requested pair, positive finite Decimal rate, ISO effective date, and age of at most four calendar days. This cadence-aware limit allows ordinary weekends and short holidays; it is not a real-time quote guarantee. A failed or invalid pair is shown as unavailable without discarding the other pair. No rate is cached, retried, or fabricated.
 
-When both commodity quotes pass the existing freshness policy, the same USD/INR rate converts gold to INR per 10 g and silver to INR per kg using `31.1034768` grams per troy ounce. Calculations use Decimal without intermediate display rounding; only final INR display values are rounded to two decimals with Indian digit grouping. These figures are converted international spot prices, not domestic retail or exchange-traded prices. The compact report identifies the effective rate date and source. Frankfurter permits reuse of its blended figures for commercial reports; source attribution is included as a courtesy.
+When both commodity quotes pass the existing freshness policy, the same USD/INR rate converts gold to INR per 10 g and silver to INR per kg using `31.1034768` grams per troy ounce. Calculations use Decimal without intermediate display rounding; only final INR display values are rounded to two decimals with Indian digit grouping. These figures are converted international spot prices, not domestic retail or exchange-traded prices. The compact report identifies the effective rate date and source and retains Frankfurter attribution. The provider's blended-rate methodology and contributor terms must be reviewed before assuming historical retention or onward redistribution rights.
 
 USD/INR alone is used for gold and silver conversion. EUR/INR is displayed as a separate reference rate. Failures are pair-independent: if USD/INR is unavailable, commodity prices remain in USD and EUR/INR may still be displayed; if EUR/INR is unavailable, USD/INR and commodity conversions remain available. A valid commodity report is still delivered with its ratio. If delivery succeeds and the commodity feature is available, the run remains `SUCCESS` (exit 0); `currency_rate_status` and `eur_inr_rate_status` record each pair's result independently. The report uses a shared rate date when both observations share the same date and otherwise labels each pair's date. Frankfurter attribution is retained. Existing stale or unavailable commodity behavior remains unchanged and continues to determine `DEGRADED` or `FAILED` status. The compact format retains the generic section composer for later report sections.
 
@@ -276,3 +285,13 @@ Frankfurter publishes daily blended reference rates and daily history from 1948 
 ### Later dashboard dependency note
 
 Matplotlib is not added in Checkpoint 1. Current PyPI metadata offers Linux x86_64 wheels for CPython 3.12 and 3.14 in Matplotlib 3.11.2; this is metadata evidence, not validation on the Oracle VM. It is a sizeable compiled package family with font/rendering dependencies and must use a headless backend. The current exact-SHA deployment script rejects any `requirements.txt` change and does not install packages, so a future Matplotlib requirement needs separate dependency/deployment approval and VM resource/wheel validation. No dependency manifest or installed environment was changed here. See [Matplotlib installation documentation](https://matplotlib.org/stable/install/) and [PyPI release files](https://pypi.org/project/matplotlib/3.11.2/).
+
+## Remaining V1.2 scope
+
+Checkpoint 2 is not implemented. Where official access and data rights permit, a separately invoked historical backfill must be bounded, resumable, and rate-limit-aware. If eligible commodity history is unavailable, retain daily collection and let the series accumulate. Analytics must include prior-day values and changes; 1D, 7D, 30D, and 90D returns; observed period highs/lows; 7-day and 30-day moving averages; gold-versus-silver relative performance; historical Gold–Silver Ratio; USD and INR commodity returns and their difference; and USD/INR and EUR/INR histories. Use calendar comparison targets with bounded weekend/holiday fallback, state the actual comparison date and coverage, label partial averages, and distinguish observed daily ranges from intraday extremes. Historical INR values must use compatible FX observations available no later than the commodity observation. Never fabricate observations or silently compare historical closes with scheduled spot snapshots.
+
+Checkpoint 3 is not implemented. The target is three mobile-readable dark-theme dashboards: (1) gold and silver price trends on separate charts/axes with current prices, 30-day observed ranges, and grouped USD/INR returns for 1D/7D/30D/90D; (2) ratio history, sufficiently populated 7/30-day moving averages, current ratio, 30-day range, and period-change bars; (3) USD/INR and EUR/INR histories, reference dates/sources, 30-day ranges, and period movements. Use actual observations only, show up to 90 available days and actual coverage dates, do not interpolate, and communicate unavailable returns explicitly. Use headless Matplotlib PNG rendering, readable mobile labels, and labels/patterns as well as color for positive/negative returns. No chart service or persistent chart files are allowed.
+
+The integrated report sends a compact text summary first, then available dashboards as a Telegram media group (one photo if only one chart is available). The text covers current and previous-day values, changes, ratio, exchange rates, freshness, and sources. If history is insufficient, send the valid text and state that history is accumulating. Rendering errors must not suppress valid text; image failures are reported as partial delivery, not full success. Do not add automatic retries that could duplicate delivery. Daily runs never backfill. Keep AI News behavior and cron unchanged, and use synthetic offline tests for storage, analytics, charts, Telegram media construction, and independent failure handling.
+
+Checkpoint 4 must validate the integrated flow on Python 3.12 and 3.14 before separately authorized deployment. Matplotlib is approved in principle only; verify Linux wheels, interpreter compatibility, headless rendering and Oracle VM resources, then use a reviewed conventional dependency deployment procedure. Do not reactivate the deferred custom release installer. Gold API and Frankfurter data-rights questions remain unresolved, so historical storage/backfill and ongoing redistribution must respect the actual provider/contributor terms.
