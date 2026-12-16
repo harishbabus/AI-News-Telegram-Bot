@@ -1,5 +1,6 @@
 """Tests for externalized SQLite market observation history."""
 
+import os
 import sqlite3
 from contextlib import closing
 from dataclasses import replace
@@ -242,11 +243,33 @@ def test_unsafe_database_object_fails_closed(tmp_path: Path) -> None:
     root = tmp_path / "checkout"
     root.mkdir()
     database_path = tmp_path / "private" / "market_history.db"
+    database_path.parent.mkdir(parents=True)
+    # `mkdir` inherits the process umask; establish the repository's required
+    # private parent mode before testing the deliberately invalid DB object.
+    if os.name == "posix":
+        database_path.parent.chmod(0o700)
     database_path.mkdir(parents=True)
     repository = SQLiteMarketObservationRepository(database_path, repository_root=root)
     observations = create_daily_observations(REPORT_DATE, COLLECTED_AT, None, *_rates())
 
     with pytest.raises(
         MarketHistoryStorageError, match="database_path_not_regular_file"
+    ):
+        repository.save(observations)
+
+
+@pytest.mark.skipif(os.name != "posix", reason="POSIX directory modes are required")
+def test_insecure_database_parent_directory_fails_closed(tmp_path: Path) -> None:
+    root = tmp_path / "checkout"
+    root.mkdir()
+    database_path = tmp_path / "private" / "market_history.db"
+    database_path.parent.mkdir()
+    database_path.parent.chmod(0o755)
+    database_path.touch()
+    repository = SQLiteMarketObservationRepository(database_path, repository_root=root)
+    observations = create_daily_observations(REPORT_DATE, COLLECTED_AT, None, *_rates())
+
+    with pytest.raises(
+        MarketHistoryStorageError, match="database_directory_permissions"
     ):
         repository.save(observations)
