@@ -1,5 +1,7 @@
 """Render point-in-time Personal Finance analytics as headless PNG dashboards."""
 
+from __future__ import annotations
+
 from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import date, timedelta, timezone
