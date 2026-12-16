@@ -618,3 +618,9 @@ Implemented the Matplotlib 3.11.2 Agg commodity, ratio and currency dashboards a
 Local Windows Python 3.14.5 validation passed 650 offline tests with 190 platform skips and 71% overall coverage. The dashboard renderer reached 99% coverage. Ruff, Black, strict MyPy, pip check and diff whitespace checks passed. The tracked coverage file was preserved.
 
 The operator accepted the Checkpoint 3 design. The final rendering pass adds header and footer clearance, chart legends, latest-stored value callouts, plain-language aligned comparisons, weekday FX gap preservation, and a compact partial-history layout. Four synthetic samples were regenerated outside the checkout for visual review.
+
+## V1.2 Checkpoint 4 readiness assessment
+
+The accepted candidate and both hosted Linux quality legs were verified at run 36. The read-only Oracle VM assessment confirmed a clean detached checkout at the current main SHA, a healthy conventional CPython 3.12.3 environment, both production cron schedules, and an absent production history database. The [deployment runbook](deployment/PERSONAL_FINANCE_MVP_DEPLOYMENT_RUNBOOK.md#v12-checkpoint-4-readiness) records the hash-verified wheel set, locked one-time dependency transition, rollback, and offline synthetic smoke procedure. Production activation and the VM smoke remain pending separate authorization and applicable data rights.
+
+Final technical preparation reconciled the runbook with the existing offline manifest-guard test and prepared a verified offline wheel bundle. An isolated VM rehearsal is feasible within the observed resources and remains pending authorization to create, populate, run and remove an owner-only scratch workspace. Production activation and historical data rights remain pending.
