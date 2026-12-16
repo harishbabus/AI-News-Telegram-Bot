@@ -54,5 +54,5 @@ The approved V1.2 scope is limited to public market data. Zerodha, Kite, SBI PPF
 ### Constraints and approval gates
 
 - Gold API historical storage/derivation/redistribution terms and Frankfurter contributor-data terms remain unresolved. Backfill and ongoing redistribution must respect applicable terms; free live access alone does not establish historical rights.
-- Matplotlib is approved in principle only. Verify Python 3.12/3.14 compatibility, Linux wheels, Oracle VM resource/rendering requirements, and a controlled deployment path before changing runtime dependencies. Do not reactivate the deferred custom release installer.
+- Matplotlib is approved for the graphical-reporting dependency after Python 3.12/3.14 and Linux wheel validation. Oracle VM resource/rendering checks and a controlled dependency transition are required before deployment. The deferred custom release installer remains inactive.
 - Use synthetic offline fixtures, mock external services, validate persistent-data integrity/backup behavior, test independent provider and delivery failures, and preserve Telegram transport and AI News regression behavior. No database server, ORM, external chart service, portfolio integration, or unnecessary infrastructure is in scope.

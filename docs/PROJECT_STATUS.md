@@ -610,3 +610,9 @@ Gold API historical access, storage, derived-data, and graphical redistribution 
 Implemented exact derived-input provenance within SQLite schema v1, consistent read/write validation, and point-in-time Decimal analytics. The daily text report includes compact dated previous observations where compatible history exists. Offline synthetic fixtures cover sparse dates, revisions, comparison alignment, storage integrity and independent history failure. Provider-specific backfill and production historical collection remain gated on applicable data rights. Matplotlib and Telegram media delivery remain Checkpoint 3 work. See the [Personal Finance module guide](modules/PERSONAL_FINANCE.md#checkpoint-2-historical-analytics).
 
 Local Windows Python 3.14.5 validation passed 616 offline tests with 190 platform skips and 69% overall coverage. The analytics module reached 98% coverage. Ruff, Black, strict MyPy, pip check and diff whitespace checks passed. The tracked coverage file was preserved.
+
+## V1.2 Checkpoint 3 — graphical reporting
+
+Implemented the Matplotlib 3.11.2 Agg commodity, ratio and currency dashboards and text-first Telegram photo or album delivery. Offline synthetic coverage includes mixed availability, provenance of stored chart series, attachment construction and independent render and delivery failures. Four synthetic PNGs were generated outside the checkout and reviewed for layout and glyphs. See the [Finance module guide](modules/PERSONAL_FINANCE.md#checkpoint-3-graphical-reporting) for measurements and the proposed Checkpoint 4 deployment transition. Production deployment, Oracle VM resource validation and provider data permissions remain pending.
+
+Local Windows Python 3.14.5 validation passed 650 offline tests with 190 platform skips and 71% overall coverage. The dashboard renderer reached 99% coverage. Ruff, Black, strict MyPy, pip check and diff whitespace checks passed. The tracked coverage file was preserved.

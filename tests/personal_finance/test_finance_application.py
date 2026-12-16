@@ -572,6 +572,8 @@ def test_result_is_immutable_and_contains_only_statuses() -> None:
         "currency_rate_status",
         "eur_inr_rate_status",
         "history_storage_status",
+        "dashboard_rendering_status",
+        "media_delivery_status",
     ]
     with pytest.raises(FrozenInstanceError):
         result.status = FinanceRunStatus.FAILED  # type: ignore[misc]

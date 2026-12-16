@@ -863,11 +863,13 @@ def test_composition_reuses_settings_policy_and_distinct_timeouts(
             currency_rate_provider: object,
             delivery: object,
             observation_repository: object,
+            dashboard_renderer: object,
         ):
             calls["feature"] = gold_silver_ratio_feature
             calls["currency_provider"] = currency_rate_provider
             calls["delivery"] = delivery
             calls["observation_repository"] = observation_repository
+            calls["dashboard_renderer"] = dashboard_renderer
 
     monkeypatch.setattr(finance_main, "GoldApiProvider", Provider)
     monkeypatch.setattr(finance_main, "FrankfurterCurrencyProvider", Provider)
@@ -879,6 +881,7 @@ def test_composition_reuses_settings_policy_and_distinct_timeouts(
 
     finance_main._compose_application(settings)
 
+    assert type(calls["dashboard_renderer"]).__name__ == "DashboardRenderer"
     assert calls["gold_timeout"] == 4.5
     assert isinstance(calls["currency_provider"], Provider)
     assert calls["policy"] is settings.gold_silver_ratio.freshness_policy

@@ -139,6 +139,11 @@ class MarketHistory:
             ):
                 self._series.setdefault(Series.of(item), []).append(item)
 
+    @property
+    def available_series(self) -> tuple[Series, ...]:
+        """List eligible compatibility identities without combining distinct series."""
+        return tuple(self._series)
+
     def analyze(
         self, series: Series, *, end_date: date, as_of: datetime
     ) -> SeriesAnalytics:

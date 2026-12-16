@@ -16,6 +16,7 @@ from personal_finance.commodities.feature import GoldSilverRatioFeature
 from personal_finance.commodities.gold_api_provider import GoldApiProvider
 from personal_finance.commodities.service import GoldSilverRatioService
 from personal_finance.currency.provider import FrankfurterCurrencyProvider
+from personal_finance.dashboards import DashboardRenderer
 from personal_finance.delivery import PersonalFinanceTelegramDelivery
 from personal_finance.history.repository import SQLiteMarketObservationRepository
 from personal_finance.settings import (
@@ -86,6 +87,7 @@ def _compose_application(
             timeout=ratio_settings.api_timeout_seconds
         ),
         delivery=delivery,
+        dashboard_renderer=DashboardRenderer(),
         observation_repository=SQLiteMarketObservationRepository(
             settings.market_history_database_path,
             repository_root=Path(__file__).resolve().parents[1],
@@ -147,6 +149,14 @@ def main() -> int:
         _LOGGER.info(
             "Personal Finance history storage status: %s.",
             result.history_storage_status.value,
+        )
+        _LOGGER.info(
+            "Personal Finance dashboard rendering status: %s.",
+            result.dashboard_rendering_status.value,
+        )
+        _LOGGER.info(
+            "Personal Finance media delivery status: %s.",
+            result.media_delivery_status.value,
         )
         _LOGGER.info("Personal Finance run status: %s.", result.status.value)
         _LOGGER.info("Personal Finance process exit code: %d", exit_code)

@@ -1141,6 +1141,7 @@ def test_runtime_manifest_parser_accepts_exact_runtime_pins() -> None:
         "openai==2.44.0",
         "google-genai==2.10.0",
         "tzdata==2026.3",
+        "matplotlib==3.11.2",
     )
 
 
