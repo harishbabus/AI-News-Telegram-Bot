@@ -8,12 +8,13 @@ from datetime import date, timedelta, timezone
 from decimal import Decimal
 from enum import StrEnum
 from io import BytesIO
+from itertools import pairwise
 from math import nan
 from typing import TYPE_CHECKING
 
 from personal_finance.currency.formatter import format_inr_amount
 from personal_finance.history.analytics import Change, RelativeChange, SeriesAnalytics
-from personal_finance.history.models import MarketObservation
+from personal_finance.history.models import MarketObservation, ObservationType
 from personal_finance.history.observation_factory import (
     EUR_INR,
     GOLD_INR,
@@ -62,6 +63,14 @@ _COLORS = {
     GOLD_SILVER_RATIO: _GOLD,
     USD_INR: _MINT,
     EUR_INR: _LILAC,
+}
+_PERFORMANCE_LABELS = {
+    GOLD_USD: "Gold",
+    GOLD_INR: "Gold",
+    SILVER_USD: "Silver",
+    SILVER_INR: "Silver",
+    USD_INR: "USD/INR",
+    EUR_INR: "EUR/INR",
 }
 
 
@@ -167,12 +176,12 @@ class DashboardRenderer:
 
 def _draw(figure: Figure, kind: DashboardKind, data: DashboardData) -> None:
     figure.text(
-        0.07, 0.968, kind.heading, fontsize=26, fontweight="bold", color=_INK, va="top"
+        0.07, 0.978, kind.heading, fontsize=26, fontweight="bold", color=_INK, va="top"
     )
     label = "Synthetic sample" if data.synthetic else "Personal Finance"
     figure.text(
         0.07,
-        0.924,
+        0.916,
         f"{label}  |  {data.report_date:%d %b %Y}",
         color=_MUTED,
         fontsize=11,
@@ -183,14 +192,14 @@ def _draw(figure: Figure, kind: DashboardKind, data: DashboardData) -> None:
     for index, instrument in enumerate(kind.instruments):
         x = 0.07 + 0.47 * (index % 2)
         y = 0.852 - 0.077 * (index // 2)
-        _current_card(figure, data.current.get(instrument), instrument, x, y)
+        _current_card(figure, data, instrument, x, y)
 
     left, right, full_width, half_width = 0.105, 0.565, 0.835, 0.375
     if kind is DashboardKind.COMMODITIES:
         figure.text(
-            0.07,
-            0.712,
-            "INR prices are converted international spot equivalents.",
+            0.37,
+            0.889,
+            "INR: converted international spot",
             color=_MUTED,
             fontsize=9,
         )
@@ -208,17 +217,17 @@ def _draw(figure: Figure, kind: DashboardKind, data: DashboardData) -> None:
             figure,
             data,
             (GOLD_USD, SILVER_USD),
-            0.217,
-            0.111,
-            "USD performance  /  Gold, Silver",
+            0.228,
+            0.101,
+            "USD performance",
         )
         _returns(
             figure,
             data,
             (GOLD_INR, SILVER_INR),
-            0.058,
-            0.111,
-            "INR performance  /  Gold, Silver",
+            0.079,
+            0.101,
+            "INR performance",
         )
     elif kind is DashboardKind.RATIO:
         _trend(figure, data, GOLD_SILVER_RATIO, left, 0.492, full_width, 0.243)
@@ -240,15 +249,23 @@ def _draw(figure: Figure, kind: DashboardKind, data: DashboardData) -> None:
             va="top",
         )
     else:
-        _trend(figure, data, USD_INR, left, 0.594, full_width, 0.139)
-        _trend(figure, data, EUR_INR, left, 0.354, full_width, 0.139)
+        available = [key for key in kind.instruments if data.recent_series(key)]
+        if len(available) == 1:
+            _trend(figure, data, available[0], left, 0.485, full_width, 0.242)
+            missing = EUR_INR if available[0] == USD_INR else USD_INR
+            _trend_unavailable(figure, missing, left, 0.419)
+            returns_height = 0.260
+        else:
+            _trend(figure, data, USD_INR, left, 0.594, full_width, 0.139)
+            _trend(figure, data, EUR_INR, left, 0.354, full_width, 0.139)
+            returns_height = 0.176
         _returns(
             figure,
             data,
             kind.instruments,
             0.085,
-            0.176,
-            "Currency performance  /  USD/INR, EUR/INR",
+            returns_height,
+            "Currency performance",
         )
 
     sources = dict.fromkeys(
@@ -263,7 +280,12 @@ def _draw(figure: Figure, kind: DashboardKind, data: DashboardData) -> None:
     figure.text(
         0.07,
         0.013,
-        "Stored endpoints drive returns. Missing dates remain gaps.",
+        (
+            "Returns use stored rates. Lines bridge Friday–Monday. "
+            "Other missing dates remain gaps."
+            if kind is DashboardKind.CURRENCY
+            else "Stored endpoints drive returns. Missing dates remain gaps."
+        ),
         color=_MUTED,
         fontsize=8,
     )
@@ -279,17 +301,13 @@ def _sources(data: DashboardData, instrument: str) -> tuple[str, ...]:
 
 
 def _current_card(
-    figure: Figure, item: MarketObservation | None, instrument: str, x: float, y: float
+    figure: Figure, data: DashboardData, instrument: str, x: float, y: float
 ) -> None:
     color = _COLORS[instrument]
     value = "Unavailable"
     detail = ""
-    if item is not None:
-        if item.currency == "INR":
-            value = format_inr_amount(item.value)
-        else:
-            prefix = "$" if item.currency == "USD" else ""
-            value = f"{prefix}{item.value:,.2f}"
+    if (item := data.current.get(instrument)) is not None:
+        value = _display_value(item)
         if instrument in (USD_INR, EUR_INR):
             detail = f"Effective {item.observation_date:%d %b %Y}  |  {item.source}"
         else:
@@ -298,6 +316,25 @@ def _current_card(
     figure.text(x, y, _LABELS[instrument], color=_MUTED, fontsize=10)
     figure.text(x, y - 0.026, value, color=color, fontsize=19, fontweight="bold")
     figure.text(x, y - 0.043, detail, color=_MUTED, fontsize=9)
+    series = data.analytics.get(instrument)
+    if item is not None and series is not None and series.observations:
+        latest = series.observations[-1]
+        if latest.value != item.value:
+            figure.text(
+                x,
+                y - 0.059,
+                f"Latest stored: {_display_value(latest)}  |  "
+                f"{latest.observation_date:%d %b %Y}",
+                color=_MUTED,
+                fontsize=9,
+            )
+
+
+def _display_value(item: MarketObservation) -> str:
+    if item.currency == "INR":
+        return format_inr_amount(item.value)
+    prefix = "$" if item.currency == "USD" else ""
+    return f"{prefix}{item.value:,.2f}"
 
 
 def _axis(figure: Figure, bounds: tuple[float, float, float, float]) -> Axes:
@@ -321,7 +358,6 @@ def _trend(
 ) -> None:
     from matplotlib.ticker import MaxNLocator, StrMethodFormatter
 
-    axis = _axis(figure, (x, y, width, height))
     color = _COLORS[instrument]
     series = data.recent_series(instrument)
     rows = (
@@ -333,6 +369,11 @@ def _trend(
         if series is not None
         else ()
     )
+    if not rows or series is None:
+        _trend_unavailable(figure, instrument, x, y + height + 0.036)
+        return
+
+    axis = _axis(figure, (x, y, width, height))
     figure.text(
         x,
         y + height + 0.036,
@@ -341,20 +382,6 @@ def _trend(
         fontweight="bold",
         fontsize=10,
     )
-    if not rows or series is None:
-        axis.set_xticks([])
-        axis.set_yticks([])
-        axis.text(
-            0.5,
-            0.5,
-            "Compatible history unavailable",
-            transform=axis.transAxes,
-            ha="center",
-            color=_MUTED,
-            fontsize=9,
-        )
-        return
-
     month = series.ranges[1]
     observed = "30D observed range unavailable"
     if (
@@ -375,9 +402,14 @@ def _trend(
     dates = [data.chart_start + timedelta(days=i) for i in range(90)]
     ordinals = [day.toordinal() for day in dates]
     values = {item.observation_date: float(item.value) for item in rows}
+    xs, ys = (
+        _fx_trend_points(rows)
+        if series.series.observation_type is ObservationType.CURRENCY_REFERENCE
+        else (ordinals, [values.get(day, nan) for day in dates])
+    )
     axis.plot(
-        ordinals,
-        [values.get(day, nan) for day in dates],
+        xs,
+        ys,
         color=color,
         marker=".",
         markersize=2.7,
@@ -437,6 +469,31 @@ def _trend(
             )
 
 
+def _trend_unavailable(figure: Figure, instrument: str, x: float, y: float) -> None:
+    figure.text(
+        x, y, f"{_LABELS[instrument]}: history unavailable", color=_MUTED, fontsize=10
+    )
+
+
+def _fx_trend_points(
+    rows: tuple[MarketObservation, ...],
+) -> tuple[list[int], list[float]]:
+    """Use actual FX vertices and mark non-weekend gaps with line breaks."""
+    first = rows[0]
+    xs = [first.observation_date.toordinal()]
+    ys = [float(first.value)]
+    for previous, actual in pairwise(rows):
+        start, end = previous.observation_date, actual.observation_date
+        gap = (end - start).days
+        weekend = start.weekday() == 4 and gap == 3
+        if gap > 1 and not weekend:
+            xs.append(start.toordinal() + 1)
+            ys.append(nan)
+        xs.append(end.toordinal())
+        ys.append(float(actual.value))
+    return xs, ys
+
+
 def performance_label(change: Change | None) -> str:
     """Label actual fallback dates and distinguish exact one-day returns."""
     if change is None or change.percent is None or change.comparison is None:
@@ -465,12 +522,29 @@ def _returns(
     height: float,
     title: str,
 ) -> None:
+    from matplotlib.patches import Patch
     from matplotlib.ticker import MaxNLocator, StrMethodFormatter
 
     axis = _axis(figure, (0.105, y, 0.835, height))
     figure.text(
         0.105, y + height + 0.013, title, color=_INK, fontsize=10, fontweight="bold"
     )
+    if len(instruments) > 1:
+        legend = [
+            Patch(facecolor=_COLORS[key], label=_PERFORMANCE_LABELS[key])
+            for key in instruments
+        ]
+        axis.legend(
+            handles=legend,
+            loc="lower right",
+            bbox_to_anchor=(1, 1.04),
+            ncols=2,
+            frameon=False,
+            borderaxespad=0,
+            labelcolor=_INK,
+            fontsize=9,
+            handlelength=1.2,
+        )
     axis.axhline(0, color=_MUTED, linewidth=0.8)
     axis.set_xticks(range(4), ["Previous", "7D", "30D", "90D"])
     axis.set_xlim(-0.55, 3.55)
@@ -528,13 +602,23 @@ def _relative_text(comparisons: Iterable[RelativeChange]) -> str:
     for comparison in comparisons:
         points = comparison.percentage_points
         endpoint = comparison.left.comparison
-        if (
-            comparison.left.period in (7, 30, 90)
-            and points is not None
-            and endpoint is not None
-        ):
-            lines.append(
-                f"{comparison.left.period}D  {points:+.1f} pp"
-                f"  (from {endpoint.observation_date:%d %b})"
-            )
-    return "\n".join(lines) or "Aligned comparison unavailable."
+        latest = comparison.left.latest
+        period = comparison.left.period
+        if period not in (7, 30, 90):
+            continue
+        if points is None or endpoint is None or latest is None:
+            lines.append(f"{period}D   Aligned comparison unavailable")
+            continue
+        leader = "Gold" if points > 0 else "Silver"
+        margin = abs(points)
+        magnitude = f"{margin:.1f}" if margin >= Decimal("0.05") else "<0.1"
+        outcome = (
+            f"{leader} led by {magnitude} percentage points"
+            if points
+            else "Equal returns"
+        )
+        lines.append(
+            f"{period}D   {outcome}  |  "
+            f"{endpoint.observation_date:%d %b} to {latest.observation_date:%d %b}"
+        )
+    return "\n".join(lines) or "Aligned comparison unavailable"

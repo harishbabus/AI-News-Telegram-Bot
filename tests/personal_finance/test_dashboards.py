@@ -20,6 +20,7 @@ from personal_finance.dashboards import (
     DashboardData,
     DashboardKind,
     DashboardRenderer,
+    _relative_text,
     performance_label,
 )
 from personal_finance.history.analytics import MarketHistory, Series, compare_returns
@@ -143,6 +144,9 @@ def test_headless_dashboard_png_and_cleanup(
 
     def inspect(canvas: FigureCanvasAgg, buffer: BytesIO, **kwargs: object) -> None:
         inspected.append((canvas.figure, buffer))
+        canvas.figure.draw_without_rendering()
+        title, subtitle = canvas.figure.texts[:2]
+        assert title.get_window_extent().y0 - subtitle.get_window_extent().y1 > 12
         original(canvas, buffer, format="png")
 
     with patch.object(FigureCanvasAgg, "print_figure", inspect):
@@ -186,18 +190,16 @@ def test_empty_or_single_observation_has_no_dashboard() -> None:
             assert DashboardRenderer().render(kind, data) is None
 
 
-def test_partial_currency_uses_effective_dates_gaps_and_explicit_unavailability() -> (
-    None
-):
+def test_partial_currency_connects_weekend_and_compacts_unavailable_panel() -> None:
     data = synthetic_dashboard_data(sparse=True)
     found: dict[str, object] = {}
 
     def inspect(canvas: FigureCanvasAgg, buffer: BytesIO, **kwargs: object) -> None:
-        current, missing, performance = canvas.figure.axes
+        current, performance = canvas.figure.axes
         points = cast(Sequence[float], current.lines[0].get_ydata())
-        found["values"] = tuple(value for value in points if not isnan(value))
+        found["values"] = tuple(points)
         found["currency"] = {text.get_text() for text in canvas.figure.texts}
-        found["missing"] = [text.get_text() for text in missing.texts]
+        assert current.get_position().height > 0.2
         found["bars"] = len(performance.patches)
         found["annotations"] = [text.get_text() for text in performance.texts]
 
@@ -206,7 +208,7 @@ def test_partial_currency_uses_effective_dates_gaps_and_explicit_unavailability(
     assert found["values"] == (91.05, 91.2)
     assert "₹91.20" in str(found["currency"])
     assert "Effective 14 Dec 2026  |  Synthetic FX" in str(found["currency"])
-    assert found["missing"] == ["Compatible history unavailable"]
+    assert "EUR/INR: history unavailable" in str(found["currency"])
     assert found["bars"] == 1
     assert {"N/A", "+0.2%\n11 Dec"} <= set(cast(list[str], found["annotations"]))
     assert DashboardRenderer().render(DashboardKind.RATIO, data) is None
@@ -228,6 +230,87 @@ def test_live_card_and_history_plot_show_different_same_day_quotes(
     assert found["last"] == float(stored.value) != 3742.25
     assert "$3,742.25" in str(found["text"]) and "Stored Gold USD / troy oz" in str(
         found["text"]
+    )
+    assert (
+        f"Latest stored: ${stored.value:,.2f}  |  {stored.observation_date:%d %b %Y}"
+        in cast(list[str], found["text"])
+    )
+
+
+@pytest.mark.parametrize(
+    ("kind", "labels"),
+    [
+        (DashboardKind.COMMODITIES, [("Gold", "Silver"), ("Gold", "Silver")]),
+        (DashboardKind.CURRENCY, [("USD/INR", "EUR/INR")]),
+    ],
+)
+def test_grouped_charts_have_legends_and_clear_footers(
+    dashboard_data: DashboardData, kind: DashboardKind, labels: list[tuple[str, str]]
+) -> None:
+    def inspect(canvas: FigureCanvasAgg, buffer: BytesIO, **kwargs: object) -> None:
+        canvas.figure.draw_without_rendering()
+        figure = canvas.figure
+        axes = figure.axes[-len(labels) :]
+        source = next(
+            text for text in figure.texts if text.get_text().startswith("Sources:")
+        )
+        for axis, expected in zip(axes, labels, strict=True):
+            legend = axis.get_legend()
+            assert legend is not None
+            assert tuple(item.get_text() for item in legend.get_texts()) == expected
+            assert legend.get_window_extent().y0 > axis.get_window_extent().y1
+            assert any(bar.get_hatch() == "//" for bar in axis.patches)
+            assert min(
+                tick.get_window_extent().y0 for tick in axis.get_xticklabels()
+            ) > (source.get_window_extent().y1 + 8)
+
+    with patch.object(FigureCanvasAgg, "print_figure", inspect):
+        DashboardRenderer().render(kind, dashboard_data)
+
+
+def test_fx_plot_bridges_only_friday_to_monday() -> None:
+    offsets = (17, 13, 10, 7, 5, 3, 0)
+    rates = tuple(
+        _fx(offset, str(90 + i), collected_ago=offset)
+        for i, offset in enumerate(offsets)
+    )
+    result = MarketHistory(rates).analyze(
+        Series.of(rates[-1]), end_date=END, as_of=_instant(END)
+    )
+    data = DashboardData(END, {USD_INR: rates[-1]}, {USD_INR: result})
+
+    def inspect(canvas: FigureCanvasAgg, buffer: BytesIO, **kwargs: object) -> None:
+        line = canvas.figure.axes[0].lines[0]
+        pairs = list(
+            zip(
+                cast(Sequence[int], line.get_xdata()),
+                cast(Sequence[float], line.get_ydata()),
+                strict=True,
+            )
+        )
+        actual = [(row.observation_date.toordinal(), float(row.value)) for row in rates]
+        assert [(day, value) for day, value in pairs if not isnan(value)] == actual
+        # Friday to Tuesday and missing weekdays retain breaks.
+        assert [day for day, value in pairs if isnan(value)] == [
+            (END - timedelta(days=offset)).toordinal() for offset in (16, 12, 6, 4)
+        ]
+
+    with patch.object(FigureCanvasAgg, "print_figure", inspect):
+        DashboardRenderer().render(DashboardKind.CURRENCY, data)
+
+
+def test_relative_summary_names_leader_and_keeps_actual_dates(
+    dashboard_data: DashboardData,
+) -> None:
+    text = _relative_text(dashboard_data.relative)
+    assert "7D   Silver led by 6.1 percentage points  |  06 Dec to 14 Dec" in text
+    assert "30D   Gold led by 0.3 percentage points  |  14 Nov to 14 Dec" in text
+    weekly = dashboard_data.relative[1]
+    assert _relative_text((replace(weekly, percentage_points=Decimal(0)),)) == (
+        "7D   Equal returns  |  06 Dec to 14 Dec"
+    )
+    assert _relative_text((replace(weekly, percentage_points=None),)) == (
+        "7D   Aligned comparison unavailable"
     )
 
 
