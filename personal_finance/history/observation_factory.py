@@ -1,7 +1,7 @@
 """Map validated current report inputs into persistent market observations."""
 
 from datetime import UTC, date, datetime
-from decimal import Decimal
+from decimal import Context, Decimal, localcontext
 
 from personal_finance.commodities.feature import AcceptedGoldSilverRatio
 from personal_finance.currency.conversion import (
@@ -27,7 +27,9 @@ EUR_INR = "EUR_INR"
 
 def reference_selection_key(rate: CurrencyRate) -> str:
     """Build a value-sensitive key so a repeated rate is not a new publication."""
-    canonical_rate = format(rate.rate.normalize(), "f")
+    canonical_rate = format(rate.rate, "f")
+    if "." in canonical_rate:
+        canonical_rate = canonical_rate.rstrip("0").rstrip(".")
     return (
         f"reference:{rate.base}_{rate.quote}:{rate.effective_date.isoformat()}"
         f":{canonical_rate}"
@@ -142,6 +144,8 @@ def create_daily_observations(
             )
         )
 
+    with localcontext(Context(prec=28)):
+        ratio_value = ratio.ratio
     observations.append(
         _spot(
             scheduled_selection_key(GOLD_SILVER_RATIO, report_date),
@@ -149,7 +153,7 @@ def create_daily_observations(
             report_date,
             collected_at_utc,
             ratio.calculated_at,
-            ratio.ratio,
+            ratio_value,
             None,
             "ratio (gold USD/troy oz divided by silver USD/troy oz)",
             "Derived from Gold API quotes",

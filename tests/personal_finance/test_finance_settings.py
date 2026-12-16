@@ -2,6 +2,7 @@ from dataclasses import FrozenInstanceError
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from os import environ
+from os import name as os_name
 from pathlib import Path
 from types import MappingProxyType
 from typing import cast
@@ -142,6 +143,19 @@ def test_history_path_can_be_explicitly_externalized(
     settings = load_personal_finance_settings(finance_env)
 
     assert settings.market_history_database_path == configured.resolve()
+
+
+@pytest.mark.skipif(os_name != "posix", reason="POSIX symlink creation is required")
+def test_history_path_cannot_hide_a_database_symlink(
+    finance_env: dict[str, str], tmp_path: Path
+) -> None:
+    configured = tmp_path / "history.db"
+    configured.symlink_to(tmp_path / "missing-target.db")
+    finance_env["FINANCE_MARKET_HISTORY_PATH"] = str(configured)
+    with pytest.raises(
+        PersonalFinanceConfigurationError, match="must not be a symlink"
+    ):
+        load_personal_finance_settings(finance_env)
 
 
 @pytest.mark.parametrize(

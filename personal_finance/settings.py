@@ -141,12 +141,16 @@ def _history_database_path(environ: Mapping[str, str]) -> Path:
         raise PersonalFinanceConfigurationError(
             f"{_HISTORY_PATH} must be an absolute path outside the repository."
         )
+    if path.is_symlink():
+        raise PersonalFinanceConfigurationError(
+            f"{_HISTORY_PATH} must not be a symlink."
+        )
     resolved = path.resolve(strict=False)
     if resolved == _REPOSITORY_ROOT or _REPOSITORY_ROOT in resolved.parents:
         raise PersonalFinanceConfigurationError(
             f"{_HISTORY_PATH} must be outside the repository."
         )
-    return resolved
+    return path
 
 
 def load_personal_finance_settings(

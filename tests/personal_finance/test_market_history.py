@@ -33,6 +33,7 @@ from personal_finance.history.observation_factory import (
     reference_selection_key,
     scheduled_selection_key,
 )
+from personal_finance.history.provenance import has_valid_provenance
 from personal_finance.history.repository import (
     MarketHistoryStorageError,
     SQLiteMarketObservationRepository,
@@ -232,6 +233,117 @@ def test_pair_failures_can_be_persisted_independently(tmp_path: Path) -> None:
     assert observations[0].instrument_id == EUR_INR
 
 
+def test_same_day_fx_recovery_preserves_exact_commodity_inputs(tmp_path: Path) -> None:
+    repository = _repository(tmp_path)
+    first = _ratio_result()
+    usd, _ = _rates()
+    repository.save(
+        create_daily_observations(REPORT_DATE, COLLECTED_AT, first, None, None)
+    )
+    later = COLLECTED_AT.replace(hour=2)
+    replay = replace(
+        first,
+        ratio=replace(
+            first.ratio,
+            gold=replace(first.ratio.gold, price=Decimal("4000"), timestamp=later),
+            calculated_at=later,
+        ),
+    )
+    batch = create_daily_observations(REPORT_DATE, later, replay, usd, None)
+    repository.save(batch)
+    canonical = repository.list_observations(GOLD_USD)
+    assert [item.value for item in canonical] == [first.ratio.gold.price]
+    stored = repository.list_observations(GOLD_INR)[0]
+    assert stored.source_observations[0].selection_key != canonical[0].selection_key
+    assert repository.list_observations(GOLD_SILVER_RATIO)[0].value == first.ratio.ratio
+    for instrument, commodity in ((GOLD_INR, GOLD_USD), (SILVER_INR, SILVER_USD)):
+        derived = repository.list_observations(instrument)[0]
+        inputs = {
+            item.selection_key: item
+            for item in (
+                *repository.list_observations(commodity, include_source_inputs=True),
+                *repository.list_observations(USD_INR),
+            )
+        }
+        assert derived.value == next(
+            item.value for item in batch if item.instrument_id == instrument
+        )
+        assert has_valid_provenance(derived, inputs)
+    assert repository.count() == 7
+    assert repository.save(batch) == 0
+    assert repository.count() == 7
+
+
+def test_invalid_derivation_rolls_back_new_observations_and_links(
+    tmp_path: Path,
+) -> None:
+    repository = _repository(tmp_path)
+    repository.save(())
+    batch = create_daily_observations(
+        REPORT_DATE, COLLECTED_AT, _ratio_result(), *_rates()
+    )
+    invalid = tuple(
+        replace(item, value=Decimal("1")) if item.instrument_id == GOLD_INR else item
+        for item in batch
+    )
+    with pytest.raises(MarketHistoryStorageError, match="invalid_derived_observation"):
+        repository.save(invalid)
+    assert repository.count() == 0
+    assert repository.save(batch) == 7
+
+
+def test_missing_database_reads_do_not_create_database(tmp_path: Path) -> None:
+    repository = _repository(tmp_path)
+    assert repository.count() == 0
+    assert repository.source_keys("missing") == ()
+    assert repository.list_observations(GOLD_USD) == ()
+    assert not (tmp_path / "private").exists()
+
+
+def test_unsupported_schema_is_never_modified(tmp_path: Path) -> None:
+    repository = _repository(tmp_path)
+    repository.save(())
+    database = tmp_path / "private" / "market_history.db"
+    with closing(sqlite3.connect(database)) as connection:
+        connection.execute("PRAGMA user_version = 99")
+    original = database.read_bytes()
+    with pytest.raises(MarketHistoryStorageError, match="unsupported_schema_version"):
+        repository.list_observations(GOLD_USD)
+    with pytest.raises(MarketHistoryStorageError, match="unsupported_schema_version"):
+        repository.save(())
+    assert database.read_bytes() == original
+
+
+@pytest.mark.skipif(os.name != "posix", reason="POSIX symlink creation is required")
+def test_database_symlink_rejected_at_construction_and_afterwards(
+    tmp_path: Path,
+) -> None:
+    repository = _repository(tmp_path)
+    repository.save(())
+    database = tmp_path / "private" / "market_history.db"
+    target = database.rename(database.with_name("original.db"))
+    database.symlink_to(target)
+    with pytest.raises(ValueError, match="symlink"):
+        SQLiteMarketObservationRepository(
+            database, repository_root=tmp_path / "checkout"
+        )
+    with pytest.raises(MarketHistoryStorageError, match="database_path_is_symlink"):
+        repository.list_observations(GOLD_USD)
+    with pytest.raises(MarketHistoryStorageError, match="database_path_is_symlink"):
+        repository.save(())
+
+
+@pytest.mark.skipif(os.name != "posix", reason="POSIX file permissions are required")
+def test_insecure_database_file_is_rejected_for_read_and_write(tmp_path: Path) -> None:
+    repository = _repository(tmp_path)
+    repository.save(())
+    (tmp_path / "private" / "market_history.db").chmod(0o644)
+    with pytest.raises(MarketHistoryStorageError, match="database_file_permissions"):
+        repository.list_observations(GOLD_USD)
+    with pytest.raises(MarketHistoryStorageError, match="database_file_permissions"):
+        repository.save(())
+
+
 def test_database_path_must_be_outside_repository(tmp_path: Path) -> None:
     root = tmp_path / "checkout"
     root.mkdir()
@@ -256,6 +368,10 @@ def test_unsafe_database_object_fails_closed(tmp_path: Path) -> None:
         MarketHistoryStorageError, match="database_path_not_regular_file"
     ):
         repository.save(observations)
+    with pytest.raises(
+        MarketHistoryStorageError, match="database_path_not_regular_file"
+    ):
+        repository.list_observations(GOLD_USD)
 
 
 @pytest.mark.skipif(os.name != "posix", reason="POSIX directory modes are required")
@@ -273,3 +389,7 @@ def test_insecure_database_parent_directory_fails_closed(tmp_path: Path) -> None
         MarketHistoryStorageError, match="database_directory_permissions"
     ):
         repository.save(observations)
+    with pytest.raises(
+        MarketHistoryStorageError, match="database_directory_permissions"
+    ):
+        repository.list_observations(GOLD_USD)

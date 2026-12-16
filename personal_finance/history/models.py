@@ -5,6 +5,8 @@ from datetime import date, datetime
 from decimal import Decimal
 from enum import StrEnum
 
+SOURCE_INPUT_PREFIX = "input:"
+
 
 class ObservationType(StrEnum):
     """Market-data observation semantics."""

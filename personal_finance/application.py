@@ -22,6 +22,8 @@ from personal_finance.currency.formatter import format_currency_section
 from personal_finance.currency.models import CurrencyRate
 from personal_finance.currency.provider import CurrencyRateError, CurrencyRateProvider
 from personal_finance.delivery import PersonalFinanceTelegramDelivery
+from personal_finance.history.analytics import MarketHistory, Series
+from personal_finance.history.formatter import format_previous_observations
 from personal_finance.history.observation_factory import create_daily_observations
 from personal_finance.history.repository import (
     MarketObservationRepository,
@@ -182,15 +184,17 @@ class PersonalFinanceApplicationService:
             )
 
         history_status = HistoryStorageStatus.NOT_CONFIGURED
+        history_section: FinanceReportSection | None = None
         if self._observation_repository is not None:
             history_status = HistoryStorageStatus.AVAILABLE
             accepted_result = (
                 result if isinstance(result, AcceptedGoldSilverRatio) else None
             )
             try:
+                collected_at = self._clock()
                 observations = create_daily_observations(
                     report_date,
-                    self._clock(),
+                    collected_at,
                     accepted_result,
                     usd_inr_rate,
                     eur_inr_rate,
@@ -202,6 +206,31 @@ class PersonalFinanceApplicationService:
                     "Personal Finance history storage unavailable (%s).",
                     type(exc).__name__,
                 )
+            else:
+                try:
+                    history = MarketHistory(
+                        row
+                        for current in observations
+                        for row in self._observation_repository.list_observations(
+                            current.instrument_id,
+                            end_date=report_date,
+                            include_source_inputs=True,
+                        )
+                    )
+                    history_section = format_previous_observations(
+                        history.analyze(
+                            Series.of(current), end_date=report_date, as_of=collected_at
+                        )
+                        for current in observations
+                    )
+                except Exception as exc:
+                    _LOGGER.warning(
+                        "Personal Finance historical analytics unavailable (%s).",
+                        type(exc).__name__,
+                    )
+                    history_section = FinanceReportSection(
+                        "HISTORICAL DATA\nUnavailable (analytics failure)."
+                    )
 
         if history_status is HistoryStorageStatus.UNAVAILABLE:
             section = FinanceReportSection(
@@ -209,9 +238,10 @@ class PersonalFinanceApplicationService:
             )
 
         currency_section = format_currency_section(usd_inr_rate, eur_inr_rate)
-        report = compose_personal_finance_report(
-            report_date, (section, currency_section)
-        )
+        sections: tuple[FinanceReportSection, ...] = (section, currency_section)
+        if history_section is not None:
+            sections += (history_section,)
+        report = compose_personal_finance_report(report_date, sections)
         if not self._delivery.send_report(report):
             return FinanceRunResult(
                 FinanceRunStatus.FAILED,

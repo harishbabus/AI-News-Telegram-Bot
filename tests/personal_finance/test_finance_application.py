@@ -1,6 +1,7 @@
 from dataclasses import FrozenInstanceError, fields
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
+from pathlib import Path
 from typing import cast
 from unittest.mock import Mock, patch
 
@@ -45,7 +46,10 @@ from personal_finance.currency.formatter import (
 from personal_finance.currency.models import CurrencyRate
 from personal_finance.currency.provider import CurrencyRateError
 from personal_finance.delivery import PersonalFinanceTelegramDelivery
-from personal_finance.history.repository import MarketHistoryStorageError
+from personal_finance.history.repository import (
+    MarketHistoryStorageError,
+    SQLiteMarketObservationRepository,
+)
 from personal_finance.report import (
     FinanceReportSection,
     compose_personal_finance_report,
@@ -286,6 +290,7 @@ def test_valid_observations_are_saved_before_delivery_even_if_delivery_fails() -
     delivery = Mock(spec=PersonalFinanceTelegramDelivery)
     delivery.send_report.return_value = False
     repository = Mock()
+    repository.list_observations.return_value = ()
     service = PersonalFinanceApplicationService(
         gold_silver_ratio_feature=feature,
         currency_rate_provider=currency,
@@ -302,6 +307,58 @@ def test_valid_observations_are_saved_before_delivery_even_if_delivery_fails() -
     stored = repository.save.call_args.args[0]
     assert len(stored) == 7
     delivery.send_report.assert_called_once()
+    assert (
+        "Compatible history is accumulating." in delivery.send_report.call_args.args[0]
+    )
+
+
+def test_history_read_failure_keeps_current_text_and_storage_status() -> None:
+    feature = Mock(spec=GoldSilverRatioFeature)
+    feature.evaluate.return_value = _feature_result("accepted")
+    delivery = Mock(spec=PersonalFinanceTelegramDelivery)
+    delivery.send_report.return_value = True
+    repository = Mock(spec=SQLiteMarketObservationRepository)
+    repository.list_observations.side_effect = MarketHistoryStorageError("synthetic")
+    service = PersonalFinanceApplicationService(
+        gold_silver_ratio_feature=feature,
+        delivery=delivery,
+        observation_repository=repository,
+        clock=lambda: NOW,
+    )
+    result = service.run(REPORT_DATE)
+    assert result.status is FinanceRunStatus.SUCCESS
+    assert result.history_storage_status is HistoryStorageStatus.AVAILABLE
+    report = delivery.send_report.call_args.args[0]
+    assert "Gold: $3,639.01 / troy oz" in report
+    assert "Unavailable (analytics failure)." in report
+
+
+def test_report_includes_dated_previous_observations_from_sqlite(
+    tmp_path: Path,
+) -> None:
+    feature = Mock(spec=GoldSilverRatioFeature)
+    feature.evaluate.return_value = _feature_result("accepted")
+    delivery = Mock(spec=PersonalFinanceTelegramDelivery)
+    delivery.send_report.return_value = True
+    repository = SQLiteMarketObservationRepository(
+        tmp_path / "private" / "market_history.db",
+        repository_root=tmp_path / "checkout",
+    )
+    times = iter((NOW, NOW + timedelta(days=1)))
+    service = PersonalFinanceApplicationService(
+        gold_silver_ratio_feature=feature,
+        delivery=delivery,
+        observation_repository=repository,
+        clock=lambda: next(times),
+    )
+    assert service.run(NOW.date()).status is FinanceRunStatus.SUCCESS
+    assert service.run(REPORT_DATE).status is FinanceRunStatus.SUCCESS
+    report = delivery.send_report.call_args.args[0]
+    assert "Gold: $3,639.01 / troy oz" in report
+    assert (
+        "Gold USD/oz: 3,639.01 (04 Dec) to 3,639.01 (05 Dec), +0.00 (+0.00%)" in report
+    )
+    assert "90D" not in report
 
 
 def test_history_storage_failure_does_not_prevent_current_report_delivery() -> None:
