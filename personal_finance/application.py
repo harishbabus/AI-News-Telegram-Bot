@@ -1,7 +1,9 @@
 """Coordinate one Personal Finance reporting run."""
 
+import logging
+from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import date
+from datetime import UTC, date, datetime
 from enum import StrEnum
 
 from personal_finance.commodities.exceptions import CommodityMarketDataError
@@ -20,6 +22,10 @@ from personal_finance.currency.formatter import format_currency_section
 from personal_finance.currency.models import CurrencyRate
 from personal_finance.currency.provider import CurrencyRateError, CurrencyRateProvider
 from personal_finance.delivery import PersonalFinanceTelegramDelivery
+from personal_finance.history.observation_factory import create_daily_observations
+from personal_finance.history.repository import (
+    MarketObservationRepository,
+)
 from personal_finance.report import (
     FinanceReportSection,
     compose_personal_finance_report,
@@ -45,6 +51,12 @@ class CurrencyRateStatus(StrEnum):
     NOT_REQUESTED = "NOT_REQUESTED"
 
 
+class HistoryStorageStatus(StrEnum):
+    AVAILABLE = "AVAILABLE"
+    UNAVAILABLE = "UNAVAILABLE"
+    NOT_CONFIGURED = "NOT_CONFIGURED"
+
+
 _VALID_FEATURE_STATUSES = {
     FinanceRunStatus.SUCCESS: {FinanceFeatureStatus.AVAILABLE},
     FinanceRunStatus.DEGRADED: {FinanceFeatureStatus.UNAVAILABLE},
@@ -60,6 +72,11 @@ _RETRIEVAL_FAILURE_SECTION = FinanceReportSection(
     "Gold–Silver Ratio: Unavailable\n"
     "Commodity market data unavailable."
 )
+_LOGGER = logging.getLogger(__name__)
+
+
+def _now_utc() -> datetime:
+    return datetime.now(UTC)
 
 
 @dataclass(frozen=True, slots=True)
@@ -70,6 +87,7 @@ class FinanceRunResult:
     gold_silver_ratio_status: FinanceFeatureStatus
     currency_rate_status: CurrencyRateStatus = CurrencyRateStatus.NOT_REQUESTED
     eur_inr_rate_status: CurrencyRateStatus = CurrencyRateStatus.NOT_REQUESTED
+    history_storage_status: HistoryStorageStatus = HistoryStorageStatus.NOT_CONFIGURED
 
     def __post_init__(self) -> None:
         if not isinstance(self.status, FinanceRunStatus) or not isinstance(
@@ -80,6 +98,8 @@ class FinanceRunResult:
             raise TypeError("Currency rate status must use its enum.")
         if not isinstance(self.eur_inr_rate_status, CurrencyRateStatus):
             raise TypeError("Currency rate status must use its enum.")
+        if not isinstance(self.history_storage_status, HistoryStorageStatus):
+            raise TypeError("History storage status must use its enum.")
         if self.gold_silver_ratio_status not in _VALID_FEATURE_STATUSES[self.status]:
             raise ValueError("Finance run and feature statuses are incompatible.")
 
@@ -93,10 +113,14 @@ class PersonalFinanceApplicationService:
         gold_silver_ratio_feature: GoldSilverRatioFeature | None,
         currency_rate_provider: CurrencyRateProvider | None = None,
         delivery: PersonalFinanceTelegramDelivery,
+        observation_repository: MarketObservationRepository | None = None,
+        clock: Callable[[], datetime] = _now_utc,
     ) -> None:
         self._gold_silver_ratio_feature = gold_silver_ratio_feature
         self._currency_rate_provider = currency_rate_provider
         self._delivery = delivery
+        self._observation_repository = observation_repository
+        self._clock = clock
 
     def run(self, report_date: date) -> FinanceRunResult:
         """Use the caller's reporting date and return the execution outcome."""
@@ -157,6 +181,33 @@ class PersonalFinanceApplicationService:
                 silver_inr_per_kg=silver_inr,
             )
 
+        history_status = HistoryStorageStatus.NOT_CONFIGURED
+        if self._observation_repository is not None:
+            history_status = HistoryStorageStatus.AVAILABLE
+            accepted_result = (
+                result if isinstance(result, AcceptedGoldSilverRatio) else None
+            )
+            try:
+                observations = create_daily_observations(
+                    report_date,
+                    self._clock(),
+                    accepted_result,
+                    usd_inr_rate,
+                    eur_inr_rate,
+                )
+                self._observation_repository.save(observations)
+            except Exception as exc:
+                history_status = HistoryStorageStatus.UNAVAILABLE
+                _LOGGER.warning(
+                    "Personal Finance history storage unavailable (%s).",
+                    type(exc).__name__,
+                )
+
+        if history_status is HistoryStorageStatus.UNAVAILABLE:
+            section = FinanceReportSection(
+                f"{section.content}\n\nHISTORICAL DATA\nUnavailable (storage failure)."
+            )
+
         currency_section = format_currency_section(usd_inr_rate, eur_inr_rate)
         report = compose_personal_finance_report(
             report_date, (section, currency_section)
@@ -167,6 +218,7 @@ class PersonalFinanceApplicationService:
                 feature_status,
                 usd_inr_status,
                 eur_inr_status,
+                history_status,
             )
 
         status = (
@@ -174,4 +226,10 @@ class PersonalFinanceApplicationService:
             if feature_status is FinanceFeatureStatus.AVAILABLE
             else FinanceRunStatus.DEGRADED
         )
-        return FinanceRunResult(status, feature_status, usd_inr_status, eur_inr_status)
+        return FinanceRunResult(
+            status,
+            feature_status,
+            usd_inr_status,
+            eur_inr_status,
+            history_status,
+        )

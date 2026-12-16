@@ -11,6 +11,7 @@ from personal_finance.application import (
     FinanceFeatureStatus,
     FinanceRunResult,
     FinanceRunStatus,
+    HistoryStorageStatus,
     PersonalFinanceApplicationService,
 )
 from personal_finance.commodities.exceptions import CommodityMarketDataError
@@ -44,6 +45,7 @@ from personal_finance.currency.formatter import (
 from personal_finance.currency.models import CurrencyRate
 from personal_finance.currency.provider import CurrencyRateError
 from personal_finance.delivery import PersonalFinanceTelegramDelivery
+from personal_finance.history.repository import MarketHistoryStorageError
 from personal_finance.report import (
     FinanceReportSection,
     compose_personal_finance_report,
@@ -277,6 +279,55 @@ def test_one_reference_rate_is_reused_for_both_conversions() -> None:
     assert report.count("Source: Frankfurter") == 1
 
 
+def test_valid_observations_are_saved_before_delivery_even_if_delivery_fails() -> None:
+    feature = Mock(spec=GoldSilverRatioFeature)
+    feature.evaluate.return_value = _feature_result("accepted")
+    currency = InMemoryCurrencyProvider()
+    delivery = Mock(spec=PersonalFinanceTelegramDelivery)
+    delivery.send_report.return_value = False
+    repository = Mock()
+    service = PersonalFinanceApplicationService(
+        gold_silver_ratio_feature=feature,
+        currency_rate_provider=currency,
+        observation_repository=repository,
+        delivery=delivery,
+        clock=lambda: NOW,
+    )
+
+    result = service.run(REPORT_DATE)
+
+    assert result.status is FinanceRunStatus.FAILED
+    assert result.history_storage_status is HistoryStorageStatus.AVAILABLE
+    repository.save.assert_called_once()
+    stored = repository.save.call_args.args[0]
+    assert len(stored) == 7
+    delivery.send_report.assert_called_once()
+
+
+def test_history_storage_failure_does_not_prevent_current_report_delivery() -> None:
+    feature = Mock(spec=GoldSilverRatioFeature)
+    feature.evaluate.return_value = _feature_result("accepted")
+    delivery = Mock(spec=PersonalFinanceTelegramDelivery)
+    delivery.send_report.return_value = True
+    repository = Mock()
+    repository.save.side_effect = MarketHistoryStorageError("disk_full")
+    service = PersonalFinanceApplicationService(
+        gold_silver_ratio_feature=feature,
+        observation_repository=repository,
+        delivery=delivery,
+        clock=lambda: NOW,
+    )
+
+    result = service.run(REPORT_DATE)
+
+    assert result.status is FinanceRunStatus.SUCCESS
+    assert result.history_storage_status is HistoryStorageStatus.UNAVAILABLE
+    assert "Ratio: 83.94" in delivery.send_report.call_args.args[0]
+    assert "HISTORICAL DATA\nUnavailable (storage failure)." in (
+        delivery.send_report.call_args.args[0]
+    )
+
+
 @pytest.mark.parametrize(
     ("failed_pair", "expected_usd", "expected_eur"),
     [
@@ -463,6 +514,7 @@ def test_result_is_immutable_and_contains_only_statuses() -> None:
         "gold_silver_ratio_status",
         "currency_rate_status",
         "eur_inr_rate_status",
+        "history_storage_status",
     ]
     with pytest.raises(FrozenInstanceError):
         result.status = FinanceRunStatus.FAILED  # type: ignore[misc]

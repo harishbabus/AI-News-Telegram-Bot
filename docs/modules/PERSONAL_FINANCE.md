@@ -205,7 +205,7 @@ The actual entry-point dotenv initializer was exercised using an isolated synthe
 
 ## Scheduling and storage
 
-Preserve the AI News command `python -m app.main` and its existing schedule. The Finance command is `python -m app.personal_finance_main`. Run the jobs independently. The proposed 07:05 IST finance schedule requires approval and verification of the production timezone before setting cron. SQLite is a future historical storage proposal. Phase 1 excludes a database unless separately approved.
+Preserve the AI News command `python -m app.main` and its existing schedule. The Finance command is `python -m app.personal_finance_main`. Run the jobs independently. The production Finance schedule is 07:05 IST (01:35 UTC), with the AI News cron unchanged. The V1.2 Checkpoint 1 storage implementation is described below.
 
 ## Testing
 
@@ -239,3 +239,40 @@ When both commodity quotes pass the existing freshness policy, the same USD/INR 
 USD/INR alone is used for gold and silver conversion. EUR/INR is displayed as a separate reference rate. Failures are pair-independent: if USD/INR is unavailable, commodity prices remain in USD and EUR/INR may still be displayed; if EUR/INR is unavailable, USD/INR and commodity conversions remain available. A valid commodity report is still delivered with its ratio. If delivery succeeds and the commodity feature is available, the run remains `SUCCESS` (exit 0); `currency_rate_status` and `eur_inr_rate_status` record each pair's result independently. The report uses a shared rate date when both observations share the same date and otherwise labels each pair's date. Frankfurter attribution is retained. Existing stale or unavailable commodity behavior remains unchanged and continues to determine `DEGRADED` or `FAILED` status. The compact format retains the generic section composer for later report sections.
 
 The currency provider and report changes are locally implemented and tested only. No dependency manifest or installed package changed, and no production deployment or live message was performed for this enhancement. Frankfurter's daily reference rate is not a guaranteed real-time market rate; see the official [API documentation](https://frankfurter.dev/), [methodology](https://frankfurter.dev/methodology/), and [license](https://frankfurter.dev/license/).
+
+## V1.2 Checkpoint 1 — daily market history
+
+`SQLiteMarketObservationRepository` uses Python's standard-library `sqlite3`; no database server or ORM is introduced. `FINANCE_MARKET_HISTORY_PATH` selects an absolute database path outside the Git checkout. The default is the checkout's parent `.personal-finance-data/market_history.db`, matching `/home/ubuntu/projects/.personal-finance-data/market_history.db` for the production checkout. The repository creates private directories (mode `0700`) and database files (mode `0600`) on POSIX, rejects unsafe existing permissions and symlink database files, and checks the path is outside the repository. The file is never part of deployment artifacts; the conventional deploy script preserves external sibling data.
+
+Schema version 1 has `market_observations` and `observation_sources`. Rows preserve instrument, effective/observation date, IST collection date, provider timestamp, UTC collection timestamp, exact Decimal text, currency, unit, source, observation type, and quality status. Observation types distinguish scheduled spot snapshots, historical closes, and published currency reference rates. Gold API's timestamp is preserved as its reported source-fetch time; it is not asserted to be an exchange trade timestamp. Derived INR commodity values link to the exact USD quote and USD/INR observation used; the Gold–Silver Ratio links to its gold and silver inputs. This retains a reproducible input chain even though analytics and backfill are not part of Checkpoint 1.
+
+Scheduled observations use a unique `(instrument, IST report date, scheduled snapshot)` selection key. The first valid row written for that instrument and day is canonical; repeats are ignored. Invalid or stale observations are not persisted and cannot replace valid rows. Currency observations use the provider's effective date and exact normalized rate in their idempotency key, so reusing the same dated Frankfurter value on another report date does not create a new publication. A changed rate for the same effective date is kept as a distinct row with its collection timestamp. Writes and source links are transactional. Valid observations are persisted before Telegram delivery; a storage failure leaves the current report path intact, adds an explicit `HISTORICAL DATA — Unavailable` section, and returns `history_storage_status=UNAVAILABLE` without changing the existing commodity/delivery exit status.
+
+The database is operational state and must be backed up outside Git. With the Finance runner stopped, use Python's SQLite backup API from the existing venv to copy the configured database to a protected backup path. Example with the default path:
+
+```bash
+umask 077
+./.venv/bin/python - /home/ubuntu/projects/.personal-finance-data/market_history.db /secure/backup/market_history.db <<'PY'
+import sqlite3, sys
+source = sqlite3.connect(sys.argv[1])
+target = sqlite3.connect(sys.argv[2])
+try:
+    source.backup(target)
+finally:
+    target.close()
+    source.close()
+PY
+chmod 600 /secure/backup/market_history.db
+```
+
+For restore, stop the runner, reverse source and destination in the same `source.backup(target)` procedure, and verify mode `0600` and that the target remains outside the checkout before restarting. Substitute the configured database path if `FINANCE_MARKET_HISTORY_PATH` overrides the default. Never include the database, journal files, or backup in a commit or deployment artifact. Checkpoint 1 does not yet provide a CLI backup helper, analytics, historical backfill, retention, or schema migration beyond version checking.
+
+### Historical data feasibility
+
+Official Gold API documentation lists `/history` and `/ohlc`; the history endpoint requires an API key, with 10 free requests per hour shared with OHLC. The provider describes daily aggregation and free history access but the current terms do not expressly specify retained local history, derived analytics, or redistribution in graphical Telegram reports. Historical calls and storage/backfill remain blocked on clarifying these rights; the existing live redistribution question remains separate and open. The API advertises a 30-second live update cadence, but its `updatedAt` is provider retrieval time rather than a guaranteed underlying market timestamp. See the [Gold API documentation](https://gold-api.com/docs), [official integration reference](https://gold-api.com/llms.txt), [pricing](https://gold-api.com/pricing), and [terms](https://gold-api.com/terms).
+
+Frankfurter publishes daily blended reference rates and daily history from 1948 without an API key. Its license page states that the software is MIT-licensed but underlying data terms are set by the contributing institutions; Frankfurter's blend is its own calculation and may be late, missing, or revised. Therefore the endpoint is technically suitable for a future historical query, but blanket storage or redistribution permission is not established for every contributor or derived chart. Identify actual contributing sources and review their terms before backfill. See [API documentation](https://frankfurter.dev/), [methodology](https://frankfurter.dev/methodology/), and [data license/terms notice](https://frankfurter.dev/license/).
+
+### Later dashboard dependency note
+
+Matplotlib is not added in Checkpoint 1. Current PyPI metadata offers Linux x86_64 wheels for CPython 3.12 and 3.14 in Matplotlib 3.11.2; this is metadata evidence, not validation on the Oracle VM. It is a sizeable compiled package family with font/rendering dependencies and must use a headless backend. The current exact-SHA deployment script rejects any `requirements.txt` change and does not install packages, so a future Matplotlib requirement needs separate dependency/deployment approval and VM resource/wheel validation. No dependency manifest or installed environment was changed here. See [Matplotlib installation documentation](https://matplotlib.org/stable/install/) and [PyPI release files](https://pypi.org/project/matplotlib/3.11.2/).

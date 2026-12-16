@@ -111,3 +111,15 @@ The [dependency environment contract](deployment/DEPENDENCY_ENVIRONMENT_DESIGN_A
 ## D.3.2-V.1A writer supervision
 
 Use a durably armed guard under the existing operations lock as the fail-closed fallback for dependency writers. Descriptor inheritance by itself is insufficient with explicit unlock, and writing a guard only after failure could leave the operation unprotected.
+
+## ADR-037: Personal Finance daily market history
+
+**Status:** Approved for V1.2 Checkpoint 1.
+
+**Decision:** Persist validated daily observations in a standard-library SQLite file outside the Git checkout. Use exact Decimal text, a reusable instrument/provenance schema, IST report dates for scheduled snapshots, provider effective dates for published currency references, and explicit source links for derived INR prices and the Gold–Silver Ratio. Keep the first valid persisted observation per instrument/IST date canonical; make replays idempotent; never replace an accepted observation with stale or invalid input. Persist before Telegram delivery and degrade only the historical-storage status if the database is unavailable.
+
+**Rationale:** Daily history is the minimum substrate for the requested analytics without a server database, ORM, new dependency, or change to AI News. External storage survives exact-checkout deployment and keeps operational observations out of Git.
+
+**Alternatives considered:** JSON/CSV files, a database server, storing only rendered values, or making persistence a prerequisite for Telegram delivery.
+
+**Consequences:** SQLite schema version 1 includes observation and input-association tables. The database defaults to the checkout's parent `.personal-finance-data/market_history.db` and can be overridden with `FINANCE_MARKET_HISTORY_PATH`; the POSIX directory/file modes are 0700/0600. Historical backfill and public-data storage/redistribution rights remain unresolved and are not approved by this decision. The conventional deploy path does not install dependencies and preserves external state. Matplotlib remains a later checkpoint and requires separate dependency/deployment review.

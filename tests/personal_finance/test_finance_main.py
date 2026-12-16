@@ -683,6 +683,7 @@ def test_module_execution_guard_propagates_runtime_outcomes_offline(
     expected_exit: int,
     expected_gets: int,
     expected_posts: int,
+    tmp_path: Path,
 ) -> None:
     script = r"""
 import datetime, json, os, runpy, socket, sys
@@ -777,6 +778,7 @@ else:
             "FINANCE_EXPECTED_GETS": str(expected_gets),
             "FINANCE_EXPECTED_POSTS": str(expected_posts),
             "FINANCE_TEST_REPO_ROOT": str(_ROOT),
+            "FINANCE_MARKET_HISTORY_PATH": str(tmp_path / "market_history.db"),
         }
     )
     if scenario == "disabled":
@@ -860,10 +862,12 @@ def test_composition_reuses_settings_policy_and_distinct_timeouts(
             gold_silver_ratio_feature: object,
             currency_rate_provider: object,
             delivery: object,
+            observation_repository: object,
         ):
             calls["feature"] = gold_silver_ratio_feature
             calls["currency_provider"] = currency_rate_provider
             calls["delivery"] = delivery
+            calls["observation_repository"] = observation_repository
 
     monkeypatch.setattr(finance_main, "GoldApiProvider", Provider)
     monkeypatch.setattr(finance_main, "FrankfurterCurrencyProvider", Provider)

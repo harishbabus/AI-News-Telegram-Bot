@@ -2,6 +2,7 @@ from dataclasses import FrozenInstanceError
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from os import environ
+from pathlib import Path
 from types import MappingProxyType
 from typing import cast
 from unittest.mock import patch
@@ -118,6 +119,43 @@ def test_settings_are_immutable_and_sensitive_fields_are_hidden(
         settings.chat_id = "different-chat"  # type: ignore[misc]
     with pytest.raises(FrozenInstanceError):
         settings.gold_silver_ratio.enabled = False  # type: ignore[misc]
+
+
+def test_history_path_defaults_outside_the_git_checkout(
+    finance_env: dict[str, str],
+) -> None:
+    settings = load_personal_finance_settings(finance_env)
+    repository_root = Path(__file__).resolve().parents[2]
+
+    assert settings.market_history_database_path.is_absolute()
+    assert repository_root not in settings.market_history_database_path.parents
+    assert settings.market_history_database_path.name == "market_history.db"
+    assert str(settings.market_history_database_path) not in repr(settings)
+
+
+def test_history_path_can_be_explicitly_externalized(
+    finance_env: dict[str, str], tmp_path: Path
+) -> None:
+    configured = tmp_path / "finance-data" / "market_history.db"
+    finance_env["FINANCE_MARKET_HISTORY_PATH"] = str(configured)
+
+    settings = load_personal_finance_settings(finance_env)
+
+    assert settings.market_history_database_path == configured.resolve()
+
+
+@pytest.mark.parametrize(
+    "configured_path",
+    ["relative/history.db", str(Path(__file__).resolve().parents[2] / "history.db")],
+)
+def test_history_path_must_be_absolute_and_outside_checkout(
+    finance_env: dict[str, str], configured_path: str
+) -> None:
+    finance_env["FINANCE_MARKET_HISTORY_PATH"] = configured_path
+    with pytest.raises(
+        PersonalFinanceConfigurationError, match="FINANCE_MARKET_HISTORY_PATH"
+    ):
+        load_personal_finance_settings(finance_env)
 
 
 @pytest.mark.parametrize("name", ["BOT_TOKEN", "PERSONAL_FINANCE_CHAT_ID"])

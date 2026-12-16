@@ -17,6 +17,7 @@ from personal_finance.commodities.gold_api_provider import GoldApiProvider
 from personal_finance.commodities.service import GoldSilverRatioService
 from personal_finance.currency.provider import FrankfurterCurrencyProvider
 from personal_finance.delivery import PersonalFinanceTelegramDelivery
+from personal_finance.history.repository import SQLiteMarketObservationRepository
 from personal_finance.settings import (
     PersonalFinanceConfigurationError,
     PersonalFinanceSettings,
@@ -85,6 +86,10 @@ def _compose_application(
             timeout=ratio_settings.api_timeout_seconds
         ),
         delivery=delivery,
+        observation_repository=SQLiteMarketObservationRepository(
+            settings.market_history_database_path,
+            repository_root=Path(__file__).resolve().parents[1],
+        ),
     )
 
 
@@ -138,6 +143,10 @@ def main() -> int:
         _LOGGER.info(
             "Personal Finance EUR/INR rate status: %s.",
             result.eur_inr_rate_status.value,
+        )
+        _LOGGER.info(
+            "Personal Finance history storage status: %s.",
+            result.history_storage_status.value,
         )
         _LOGGER.info("Personal Finance run status: %s.", result.status.value)
         _LOGGER.info("Personal Finance process exit code: %d", exit_code)

@@ -6,6 +6,7 @@ from dataclasses import dataclass, field
 from datetime import timedelta
 from math import isfinite
 from os import environ as process_environ
+from pathlib import Path
 
 from personal_finance.commodities.freshness import QuoteFreshnessPolicy
 
@@ -16,6 +17,11 @@ _TIMEOUT = "FINANCE_GOLD_API_TIMEOUT_SECONDS"
 _AGE = "FINANCE_GOLD_SILVER_MAX_QUOTE_AGE_SECONDS"
 _SKEW = "FINANCE_GOLD_SILVER_MAX_TIMESTAMP_SKEW_SECONDS"
 _FUTURE = "FINANCE_GOLD_SILVER_MAX_FUTURE_TOLERANCE_SECONDS"
+_HISTORY_PATH = "FINANCE_MARKET_HISTORY_PATH"
+_REPOSITORY_ROOT = Path(__file__).resolve().parents[1]
+_DEFAULT_HISTORY_PATH = (
+    _REPOSITORY_ROOT.parent / ".personal-finance-data" / "market_history.db"
+)
 _FRESHNESS_VARIABLES = {
     "max_quote_age": _AGE,
     "max_timestamp_skew": _SKEW,
@@ -66,6 +72,7 @@ class PersonalFinanceSettings:
     bot_token: str = field(repr=False)
     chat_id: str = field(repr=False)
     gold_silver_ratio: GoldSilverRatioSettings
+    market_history_database_path: Path = field(repr=False)
 
 
 def _required(environ: Mapping[str, str], name: str) -> str:
@@ -127,6 +134,21 @@ def _load_freshness_policy(environ: Mapping[str, str]) -> QuoteFreshnessPolicy:
         ) from exc
 
 
+def _history_database_path(environ: Mapping[str, str]) -> Path:
+    configured = environ.get(_HISTORY_PATH, "").strip()
+    path = Path(configured).expanduser() if configured else _DEFAULT_HISTORY_PATH
+    if not path.is_absolute():
+        raise PersonalFinanceConfigurationError(
+            f"{_HISTORY_PATH} must be an absolute path outside the repository."
+        )
+    resolved = path.resolve(strict=False)
+    if resolved == _REPOSITORY_ROOT or _REPOSITORY_ROOT in resolved.parents:
+        raise PersonalFinanceConfigurationError(
+            f"{_HISTORY_PATH} must be outside the repository."
+        )
+    return resolved
+
+
 def load_personal_finance_settings(
     environ: Mapping[str, str] | None = None,
 ) -> PersonalFinanceSettings:
@@ -147,4 +169,5 @@ def load_personal_finance_settings(
         bot_token=bot_token,
         chat_id=chat_id,
         gold_silver_ratio=GoldSilverRatioSettings(enabled, timeout, policy),
+        market_history_database_path=_history_database_path(source),
     )
